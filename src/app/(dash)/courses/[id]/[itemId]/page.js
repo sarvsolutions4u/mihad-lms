@@ -133,10 +133,15 @@ export default function CourseItemPage({ params }) {
             <div className="h-[70vh]" onPointerDown={markDone}>
               <FileView url={item.file.url} name={item.file.name} />
             </div>
+          ) : item.link ? (
+            <div onPointerDown={markDone}>
+              <LinkVideo url={item.link} title={item.title} tall canAsk={['student', 'parent'].includes(user.role)} onAsk={() => setAsking(true)} />
+              {asking && <DoubtDialog ask={{ link: item.link, fileName: item.title }} onClose={() => setAsking(false)} />}
+            </div>
           ) : (
             <Empty title="No file added yet" />
           )}
-          {student && !isDone && item.file?.url && (
+          {student && !isDone && (item.file?.url || item.link) && (
             <button type="button" className="btn-ghost" onClick={markDone}>
               <Icon name="check" className="h-4 w-4" /> Mark as done
             </button>

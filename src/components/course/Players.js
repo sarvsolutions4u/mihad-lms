@@ -803,7 +803,7 @@ export function ReviewCard({ a, onDone, showCourse = false }) {
 /* Recorded session: an uploaded video, or a YouTube / Drive link       */
 /* ------------------------------------------------------------------ */
 
-export function LinkVideo({ url, title, canAsk, onAsk }) {
+export function LinkVideo({ url, title, canAsk, onAsk, tall = false }) {
   const [embed, setEmbed] = useState(null);
   useEffect(() => {
     import('@/lib/links').then((m) => setEmbed(m.embedFor(url)));
@@ -811,7 +811,7 @@ export function LinkVideo({ url, title, canAsk, onAsk }) {
   if (!embed) return <p className="rounded-lg bg-slate-50 px-4 py-3 text-sm text-slate-500">This video link cannot be played here.</p>;
   return (
     <div>
-      <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-black" onContextMenu={(e) => e.preventDefault()}>
+      <div className={`relative w-full overflow-hidden rounded-xl ${tall && embed.kind === 'drive' ? 'h-[70vh] bg-slate-100' : 'aspect-video bg-black'}`} onContextMenu={(e) => e.preventDefault()}>
         <iframe
           src={embed.embed}
           title={title || 'Recorded session'}
@@ -826,7 +826,7 @@ export function LinkVideo({ url, title, canAsk, onAsk }) {
         <p className="text-[11px] text-slate-500">Al Mihad Training — for enrolled students only. Please do not share or record.</p>
         {canAsk && (
           <button type="button" className="btn-gold btn-sm" onClick={onAsk}>
-            <Icon name="help" className="h-3.5 w-3.5" /> Raise a doubt about this video
+            <Icon name="help" className="h-3.5 w-3.5" /> Raise a doubt about this {tall ? 'file' : 'video'}
           </button>
         )}
       </div>

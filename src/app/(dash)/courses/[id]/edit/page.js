@@ -17,7 +17,7 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 const BLANK = {
   conversation: { title: 'New conversation', minutes: 3, body: '', lines: [] },
   audio: { title: 'Listening practice', minutes: 3, body: '', audio: '' },
-  file: { title: 'Reading', minutes: 5, body: '' },
+  file: { title: 'Notes (PDF)', minutes: 5, body: '', link: '' },
   notes: { title: 'Useful phrases', minutes: 3, body: '## Useful phrases\n- …' },
   speaking: { title: 'Speaking task', minutes: 2, prompt: 'Record about 1 minute: …', tips: '', maxSecs: 90 },
   video: { title: 'Recorded session', minutes: 30, body: '', link: '' },
@@ -150,15 +150,30 @@ function ItemEditor({ it, set }) {
       {it.kind === 'file' && (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <UploadButton label={it.file?.url ? 'Replace file' : 'Upload PDF / Word'} accept=".pdf,.docx,.doc,.pptx" onDone={(f) => set({ file: f })} />
+            <UploadButton
+              label={it.file?.url ? 'Replace file' : 'Upload PDF / Word / PowerPoint / Excel'}
+              accept=".pdf,.docx,.doc,.pptx,.ppt,.xlsx,.xls,.csv"
+              onDone={(f) => set({ file: f, link: '' })}
+            />
             {it.file?.url ? (
               <span className="text-xs text-slate-600">
-                📄 {it.file.name} {it.file.size ? `(${fmtSize(it.file.size)})` : ''}
+                📄 {it.file.name} {it.file.size ? `(${fmtSize(it.file.size)})` : ''}{' '}
+                <button type="button" className="font-semibold text-red-600 hover:underline" onClick={() => set({ file: undefined })}>
+                  Remove
+                </button>
               </span>
             ) : (
-              <span className="text-xs text-amber-700">No file yet</span>
+              <span className="text-xs text-slate-500">or paste a Google Drive link below</span>
             )}
           </div>
+          {!it.file?.url && (
+            <label className="block">
+              <span className="label">Google Drive link (PDF, Docs, Slides or Sheets)</span>
+              <input className="input" placeholder="https://drive.google.com/file/d/… or https://docs.google.com/…" value={it.link || ''} onChange={(e) => set({ link: e.target.value })} />
+              <span className="mt-1 block text-[11px] text-slate-500">Share the file as “Anyone with the link can view” — it opens inside the portal.</span>
+            </label>
+          )}
+          <p className="text-[11px] text-slate-500">PDFs and Word files open inside the portal (students cannot download PDFs). PowerPoint and Excel files are downloaded to open.</p>
           <label className="block">
             <span className="label">Instructions (optional)</span>
             <textarea className="input min-h-[70px]" value={it.body || ''} onChange={(e) => set({ body: e.target.value })} />

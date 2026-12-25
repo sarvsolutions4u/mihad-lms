@@ -15,8 +15,8 @@ export const FEEDBACK_TAGS = [
 export const ITEM_KINDS = {
   conversation: { label: 'Conversation', icon: 'chat', hint: 'Listen and role-play' },
   audio: { label: 'Listening', icon: 'headphones', hint: 'Audio file' },
-  file: { label: 'Reading', icon: 'file', hint: 'PDF / Word' },
-  notes: { label: 'Notes', icon: 'book', hint: 'Phrases and tips' },
+  file: { label: 'PDF / document', icon: 'file', hint: 'PDF, Word, PowerPoint, Excel or a Google Drive link' },
+  notes: { label: 'Typed notes', icon: 'book', hint: 'Notes written in the portal' },
   speaking: { label: 'Speaking task', icon: 'mic', hint: 'Record — trainer feedback' },
   video: { label: 'Recorded session', icon: 'video', hint: 'Video upload or YouTube / Drive link' },
   task: { label: 'Task upload', icon: 'upload', hint: 'Student sends a file — trainer checks it' },

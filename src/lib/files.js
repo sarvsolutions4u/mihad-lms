@@ -42,6 +42,8 @@ const TYPES = {
   ogg: 'audio/ogg',
   aac: 'audio/aac',
   mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  mov: 'video/quicktime',
   zip: 'application/zip',
 };
 

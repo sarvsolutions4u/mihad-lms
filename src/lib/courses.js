@@ -57,7 +57,7 @@ export async function canReviewRecording(session, fileId) {
 const str = (v, max = 200) => String(v ?? '').slice(0, max);
 const fileUrl = (v) => (/^\/api\/files\/[a-f0-9]{32}$/.test(String(v || '')) ? String(v) : '');
 const audioUrl = (v) => (/^\/api\/files\/[a-f0-9]{32}$/.test(String(v || '')) || /^\/courses\/[a-z0-9-]+\/[a-z0-9-]+\.mp3$/.test(String(v || '')) ? String(v) : '');
-// a recorded session on YouTube / Google Drive (plays inside the portal)
+// a recorded session or a document on YouTube / Google Drive (plays inside the portal)
 const videoLink = (v) => {
   const u = normalizeUrl(v);
   return u && /^https:\/\//.test(u) && embedFor(u) ? u.slice(0, 600) : '';
@@ -91,7 +91,7 @@ export function cleanUnits(units) {
         audio: audioUrl(it.audio),
         audioName: str(it.audioName, 160),
         file: fileUrl(it.file?.url) ? { url: it.file.url, name: str(it.file.name, 160), size: Number(it.file.size) || 0 } : undefined,
-        link: kind === 'video' ? videoLink(it.link) : '',
+        link: kind === 'video' || (kind === 'file' && !fileUrl(it.file?.url)) ? videoLink(it.link) : '',
         prompt: str(it.prompt, 3000),
         tips: str(it.tips, 1000),
         maxSecs: Math.max(15, Math.min(300, Number(it.maxSecs) || 90)),
