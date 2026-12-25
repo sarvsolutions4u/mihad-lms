@@ -16,6 +16,8 @@ import { AwsClient } from 'aws4fetch';
  */
 
 export const R2_MAX_MB = 100;
+// recorded sessions from trainers and the office
+export const STAFF_MAX_MB = 500;
 
 const env = (k) => String(process.env[k] || '').trim().replace(/^["']|["']$/g, '');
 

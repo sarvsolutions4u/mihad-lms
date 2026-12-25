@@ -26,7 +26,7 @@ export default function CourseEditor({ subjects, value = [], onChange }) {
         const weeks = perWeek && c.totalHours ? Math.ceil(Number(c.totalHours) / perWeek) : 0;
         return (
           <div key={i} className="space-y-3 rounded-lg border border-gold-100 bg-gold-50/40 p-3">
-            <div className="grid gap-3 sm:grid-cols-[2fr_1fr_1fr_auto]">
+            <div className="grid gap-3 sm:grid-cols-[2fr_1fr_1fr_1fr_auto]">
               <label className="block">
                 <span className="label">Course</span>
                 <select className="input" value={c.subject || ''} onChange={(e) => set(i, { subject: e.target.value })} required>
@@ -40,11 +40,15 @@ export default function CourseEditor({ subjects, value = [], onChange }) {
               </label>
               <label className="block">
                 <span className="label">Total hours</span>
-                <input className="input" type="number" min="1" step="0.5" required value={c.totalHours ?? ''} onChange={(e) => set(i, { totalHours: e.target.value })} />
+                <input className="input" type="number" min="0" step="0.5" value={c.totalHours ?? ''} onChange={(e) => set(i, { totalHours: e.target.value })} />
               </label>
               <label className="block">
                 <span className="label">Starts on</span>
                 <input className="input" type="date" value={c.startDate || ''} onChange={(e) => set(i, { startDate: e.target.value })} />
+              </label>
+              <label className="block">
+                <span className="label">Access until</span>
+                <input className="input" type="date" value={c.endDate || ''} onChange={(e) => set(i, { endDate: e.target.value })} />
               </label>
               <div className="flex items-end">
                 <button type="button" className="btn-ghost btn-sm" onClick={() => onChange(value.filter((_, j) => j !== i))}>

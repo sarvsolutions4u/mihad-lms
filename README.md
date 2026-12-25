@@ -263,6 +263,23 @@ priority over the batch link.
 
 ---
 
+## Programmes: the four headings
+
+The menu groups learning under four headings. Each person sees only the headings they are enrolled in (admin sees all four):
+
+| Heading | Programme types | Parents | Planning |
+| --- | --- | --- | --- |
+| Academics | Academic, University & Diploma | Yes | Dated lesson planner |
+| Exam Preparations | Exam Preparation | Yes | Course outline |
+| Upskilling Courses | Short-term upskilling | No | Course outline |
+| ACCA | ACCA | No | Course outline, one course per paper |
+
+- **New course** (admin, on the Exam Preparations, Upskilling Courses or ACCA page) creates the batch, its subject with the trainer, and the course page in one step, then opens the course editor.
+- **Course outline**: the topics students have to learn, in order, with planned hours, each linked to practice activities. Trainers tick topics as covered from the Outline tab or while marking attendance; students see what is done and what is next.
+- **Enrolment**: admin enrols students from the course page (Students & enrolment) or from a student's page. Each enrolment has an access start and end date; after the end date the course material locks for that student and admin can extend it. Students keep their other subjects.
+- **Modules** can hold notes, PDFs/playbooks, audio, conversations, speaking tasks, **recorded sessions** (video upload up to 500 MB for staff, or a YouTube / Google Drive link) and **task uploads** (the student sends a file, the trainer checks it).
+- Existing batches keep working: change a batch's programme type in Classes & Subjects (for example, GED Preparation → Exam Preparation), then use **Set up course page** on the heading page to add its outline.
+
 ## The weekly teaching loop
 
 1. The teacher uploads the **lesson plan** for the week (class, subject, portion, planned date).

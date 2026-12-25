@@ -5,7 +5,8 @@ import { list, update, remove, fmtDate, todayISO, weekStartISO } from '@/lib/cli
 import { useSession } from '@/components/SessionProvider';
 import { useLookups } from '@/lib/useLookups';
 import { PageHeader, Select, Alert, Spinner, Empty, Badge } from '@/components/ui';
-import { addDaysISO, programLabel, programTone } from '@/lib/programs';
+import { addDaysISO, programLabel, programTone, usesOutline } from '@/lib/programs';
+import Link from 'next/link';
 import { SessionChip, PlanModal, EditSessionModal, SessionRegister, SessionDetail } from '@/components/Sessions';
 import MarksModal from '@/components/MarksModal';
 
@@ -34,6 +35,14 @@ export default function LessonPlannerPage() {
   const [classId, setClassId] = useState('');
   const [subjectId, setSubjectId] = useState('');
   const [sessions, setSessions] = useState([]);
+  // programme courses follow an outline: link to it from here
+  const [mainCourses, setMainCourses] = useState([]);
+  useEffect(() => {
+    fetch('/api/courses', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => d.ok && setMainCourses((d.courses || []).filter((c) => c.main)))
+      .catch(() => {});
+  }, []);
   const [myAtt, setMyAtt] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -143,6 +152,7 @@ export default function LessonPlannerPage() {
     .filter((s) => !classId || String(s.classRoom?._id || s.classRoom) === String(classId))
     .map((s) => ({ value: s._id, label: `${s.name}${classId ? '' : ` — ${s.classRoom?.name || ''}`}` }));
   const selectedProgram = subjectId ? programOf(subjectId) : classId ? classes.find((c) => c._id === classId)?.programType : null;
+  const outlineCourse = subjectId && usesOutline(selectedProgram) ? mainCourses.find((c) => c.subjects.some((x) => String(x._id || x) === String(subjectId))) : null;
 
   const days = [];
   for (let d = range.from; d <= range.to; d = addDaysISO(d, 1)) days.push(d);
@@ -213,6 +223,22 @@ export default function LessonPlannerPage() {
           </span>
         </div>
       </div>
+
+      {usesOutline(selectedProgram) && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gold-200 bg-gold-50/60 px-4 py-3">
+          <p className="text-sm text-slate-700">
+            <b>{programLabel(selectedProgram)}</b> courses follow a <b>course outline</b> — the topics to learn, ticked as they are covered. The class dates below are the
+            schedule and attendance.
+          </p>
+          {outlineCourse ? (
+            <Link href={`/courses/${outlineCourse._id}?tab=outline`} className="btn-primary btn-sm">
+              Open the course outline
+            </Link>
+          ) : (
+            subjectId && <span className="text-xs text-slate-500">No course page yet — set it up from the programme page.</span>
+          )}
+        </div>
+      )}
 
       {loading ? (
         <Spinner />

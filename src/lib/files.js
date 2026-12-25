@@ -156,6 +156,22 @@ export async function canOpenFile(session, meta = {}) {
     const { canReviewRecording } = await import('@/lib/courses');
     return canReviewRecording(session, meta._id);
   }
+  if (meta.purpose === 'coursetask') {
+    // a student's file for a course task: the student, their parents, the course's trainers, admin
+    if (meta.uploadedBy && String(meta.uploadedBy) === String(session.uid)) return true;
+    if (session.role === 'admin') return true;
+    await dbConnect();
+    const { getActorContext } = await import('@/lib/access');
+    const ctx = await getActorContext(session);
+    if (session.role === 'parent') return !!meta.uploadedBy && ctx.studentIds.includes(String(meta.uploadedBy));
+    if (session.role !== 'teacher') return false;
+    const { CourseUpload, Course } = await import('@/models');
+    const { canManage } = await import('@/lib/courses');
+    const ups = await CourseUpload.find({ 'file.url': `/api/files/${meta._id}` }).select('course').lean();
+    if (!ups.length) return false;
+    const courses = await Course.find({ _id: { $in: ups.map((x) => x.course) } }).select('subjects createdBy').lean();
+    return courses.some((c) => canManage(session, ctx, c));
+  }
   if (meta.purpose === 'submission') {
     // a student's assignment answer: the student who sent it, their parents,
     // the trainers of that assignment's subject, and admin — nobody else, even with the link

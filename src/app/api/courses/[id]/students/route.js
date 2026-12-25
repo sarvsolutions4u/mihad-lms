@@ -1,6 +1,8 @@
 import mongoose from 'mongoose';
 import { dbConnect } from '@/lib/db';
-import { Course, CourseProgress, SpeakingAttempt, User, Subject } from '@/models';
+import { Course, CourseProgress, SpeakingAttempt, CourseUpload, User, Subject } from '@/models';
+import { enrolmentOf, isExpired } from '@/lib/programCourses';
+import { todayISO } from '@/lib/api';
 import { requireSession } from '@/lib/auth';
 import { ok, fail, handleError } from '@/lib/api';
 import { courseContext, courseScope, canManage, flatItems } from '@/lib/courses';
@@ -22,22 +24,39 @@ export async function GET(req, { params }) {
     const subjectIds = session.role === 'admin' ? course.subjects.map(String) : course.subjects.map(String).filter((s) => ctx.subjectIds.includes(s));
     const subjects = await Subject.find({ _id: { $in: subjectIds } }).select('classRoom').lean();
     const students = subjects.length
-      ? await User.find({ ...enrolledStudentsFilter(subjects), active: { $ne: false } }).select('name admissionNo classRoom lastSeenAt').populate('classRoom', 'name').sort('name').lean()
+      ? await User.find({ ...enrolledStudentsFilter(subjects), active: { $ne: false } }).select('name admissionNo classRoom lastSeenAt courses').populate('classRoom', 'name').sort('name').lean()
       : [];
     const items = flatItems(course);
     const ids = students.map((s) => s._id);
-    const [progress, attempts] = await Promise.all([
+    const [progress, attempts, uploads] = await Promise.all([
       CourseProgress.find({ course: course._id, student: { $in: ids } }).lean(),
       SpeakingAttempt.aggregate([
         { $match: { course: course._id, student: { $in: ids } } },
         { $group: { _id: '$student', n: { $sum: 1 }, reviewed: { $sum: { $cond: [{ $eq: ['$status', 'reviewed'] }, 1, 0] } }, avg: { $avg: '$rating' } } },
       ]),
+      CourseUpload.aggregate([
+        { $match: { course: course._id, student: { $in: ids } } },
+        { $group: { _id: '$student', n: { $sum: 1 }, waiting: { $sum: { $cond: [{ $eq: ['$status', 'submitted'] }, 1, 0] } } } },
+      ]),
     ]);
+    const topicIds = new Set((course.outline || []).map((t) => String(t._id)));
+    const today = todayISO();
+    const subjectIdSet = new Set(subjectIds.map(String));
     const rows = students.map((s) => {
       const p = progress.find((x) => String(x.student) === String(s._id));
       const a = attempts.find((x) => String(x._id) === String(s._id));
       const done = p ? p.done.filter((d) => items.some((i) => String(i._id) === String(d.item))).length : 0;
+      const doneSet = new Set((p?.done || []).map((d) => String(d.item)));
+      const u = uploads.find((x) => String(x._id) === String(s._id));
+      const entry = (s.courses || []).find((c) => subjectIdSet.has(String(c.subject))) || null;
       return {
+        covered: p ? (p.covered || []).filter((c) => topicIds.has(String(c.topic))).map((c) => String(c.topic)) : [],
+        notStarted: items.filter((i) => !doneSet.has(String(i._id))).map((i) => ({ _id: i._id, title: i.title })),
+        tasks: u?.n || 0,
+        tasksWaiting: u?.waiting || 0,
+        endDate: entry?.endDate || '',
+        locked: isExpired(entry, today),
+        lastSeenAt: s.lastSeenAt || null,
         _id: s._id,
         name: s.name,
         admissionNo: s.admissionNo,
@@ -51,7 +70,7 @@ export async function GET(req, { params }) {
         avgRating: a?.avg ? Math.round(a.avg * 10) / 10 : null,
       };
     });
-    return ok({ items: items.length, students: rows });
+    return ok({ items: items.length, topics: (course.outline || []).length, students: rows });
   } catch (err) {
     return handleError(err);
   }

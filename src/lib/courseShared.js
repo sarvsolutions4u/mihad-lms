@@ -18,6 +18,8 @@ export const ITEM_KINDS = {
   file: { label: 'Reading', icon: 'file', hint: 'PDF / Word' },
   notes: { label: 'Notes', icon: 'book', hint: 'Phrases and tips' },
   speaking: { label: 'Speaking task', icon: 'mic', hint: 'Record — trainer feedback' },
+  video: { label: 'Recorded session', icon: 'video', hint: 'Video upload or YouTube / Drive link' },
+  task: { label: 'Task upload', icon: 'upload', hint: 'Student sends a file — trainer checks it' },
 };
 
 /** "A: Hello\nB: Hi" → lines (for pasting a conversation in the editor) */

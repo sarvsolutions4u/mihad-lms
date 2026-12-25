@@ -1,10 +1,11 @@
 import mongoose from 'mongoose';
 import { dbConnect } from '@/lib/db';
-import { User, Subject, Attendance, Mark, Submission, Fee, LessonPlan, ClassRoom } from '@/models';
+import { User, Subject, Attendance, Mark, Submission, Fee, LessonPlan, ClassRoom, Course as CourseModel } from '@/models';
 import { courseProgress } from '@/lib/schedule';
 import { requireSession } from '@/lib/auth';
 import { getActorContext } from '@/lib/access';
 import { subjectIdsForStudent } from '@/lib/enrol';
+import { usesOutline } from '@/lib/programs';
 import { ok, fail, handleError, todayISO } from '@/lib/api';
 
 export const dynamic = 'force-dynamic';
@@ -41,10 +42,10 @@ export async function GET(req, ctxParams) {
     let subjectIds = await subjectIdsForStudent(student);
     // a trainer only sees this student in their own subjects
     const isTeacher = session.role === 'teacher';
-    if (isTeacher) subjectIds = subjectIds.filter((sid) => ctx.subjectIds.includes(String(sid)));
+    if (isTeacher || session.role === 'parent') subjectIds = subjectIds.filter((sid) => ctx.subjectIds.includes(String(sid)));
     const inMine = (sid) => !isTeacher || ctx.subjectIds.includes(String(sid?._id || sid));
     const subjects = await Subject.find({ _id: { $in: subjectIds } })
-      .populate('classRoom', 'name')
+      .populate('classRoom', 'name programType')
       .populate('teacher', 'name')
       .sort('name')
       .lean();
@@ -53,8 +54,8 @@ export async function GET(req, ctxParams) {
     const showParents = session.role !== 'student';
 
     const [attendance, marks, submissions, fees, parents] = await Promise.all([
-      Attendance.find({ student: id, ...(isTeacher ? { subject: { $in: ctx.subjectIds } } : {}) }).sort({ date: -1 }).limit(200).populate('subject', 'name').lean(),
-      Mark.find({ student: id, ...(isTeacher ? { subject: { $in: ctx.subjectIds } } : {}) }).sort({ date: -1, createdAt: -1 }).populate('subject', 'name').lean(),
+      Attendance.find({ student: id, ...(isTeacher || session.role === 'parent' ? { subject: { $in: ctx.subjectIds } } : {}) }).sort({ date: -1 }).limit(200).populate('subject', 'name').lean(),
+      Mark.find({ student: id, ...(isTeacher || session.role === 'parent' ? { subject: { $in: ctx.subjectIds } } : {}) }).sort({ date: -1, createdAt: -1 }).populate('subject', 'name').lean(),
       Submission.find({ student: id, ...(isTeacher ? { task: { $in: ctx.taskIds } } : {}) })
         .sort('-submittedAt')
         .populate({ path: 'task', select: 'title type deadline maxMarks subject', populate: { path: 'subject', select: 'name' } })
@@ -78,7 +79,7 @@ export async function GET(req, ctxParams) {
 
     const today = todayISO();
     const [courses, upcoming] = await Promise.all([
-      courseProgress(student, today).then((cs) => cs.filter((c) => inMine(c.subject))),
+      courseProgress(student, today).then((cs) => cs.filter((c) => inMine(c.subject) && subjectIds.map(String).includes(String(c.subject?._id || c.subject)))),
       LessonPlan.find({
         subject: { $in: subjectIds },
         date: { $gte: today },
@@ -92,8 +93,27 @@ export async function GET(req, ctxParams) {
         .lean(),
     ]);
 
+    // programme courses (Exam Preparation / Upskilling / ACCA) with their access dates
+    const progSubjects = subjects.filter((x) => usesOutline(x.classRoom?.programType));
+    const mains = progSubjects.length ? await CourseModel.find({ subjects: { $in: progSubjects.map((x) => x._id) }, main: true }).select('title subjects').lean() : [];
+    const programCourses = progSubjects.map((x) => {
+      const e = (student.courses || []).find((c) => String(c.subject) === String(x._id));
+      const main = mains.find((m) => m.subjects.some((y) => String(y) === String(x._id)));
+      return {
+        subject: x._id,
+        name: main?.title || x.name,
+        course: main?._id || null,
+        programType: x.classRoom?.programType,
+        teacher: x.teacher?.name || '',
+        startDate: e?.startDate || '',
+        endDate: e?.endDate || '',
+        locked: !!(e?.endDate && e.endDate < today),
+      };
+    });
+
     return ok({
       courses,
+      programCourses,
       upcoming,
       student: { ...student, enrolment: student.subjects?.length ? 'chosen' : 'batch' },
       subjects,

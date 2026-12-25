@@ -6,8 +6,11 @@ import { useSession } from '@/components/SessionProvider';
 import { Spinner, Empty, Tabs, Badge } from '@/components/ui';
 import Icon from '@/components/Icon';
 import Markdown from '@/components/course/Markdown';
-import { ReviewCard, FeedbackView } from '@/components/course/Players';
+import { ReviewCard, FeedbackView, TaskReviewCard, TaskFeedback } from '@/components/course/Players';
+import { OutlinePanel, EnrolModal, AccessModal, AccessNote } from '@/components/course/Programme';
 import { ITEM_KINDS } from '@/lib/courseShared';
+import { programLabel, headingOf } from '@/lib/programs';
+import { fmtDate as fmtDay } from '@/lib/client';
 
 async function getJson(url) {
   const r = await fetch(url, { cache: 'no-store' });
@@ -26,7 +29,17 @@ export default function CoursePage({ params }) {
   const [tab, setTab] = useState('contents');
   const [attempts, setAttempts] = useState(null);
   const [students, setStudents] = useState(null);
+  const [uploads, setUploads] = useState(null);
+  const [enrolled, setEnrolled] = useState(null);
+  const [enrolling, setEnrolling] = useState(false);
+  const [access, setAccess] = useState(null);
   const staff = ['admin', 'teacher'].includes(user?.role);
+  const admin = user?.role === 'admin';
+
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get('tab');
+    if (t) setTab(t);
+  }, []);
 
   const load = useCallback(() => {
     getJson(`/api/courses/${id}`)
@@ -37,11 +50,17 @@ export default function CoursePage({ params }) {
     load();
   }, [load]);
 
+  const mainSubject = data?.course?.main ? data.course.subjects[0]?._id : null;
+  const loadStudents = useCallback(() => {
+    getJson(`/api/courses/${id}/students`).then(setStudents).catch((e) => setErr(e.message));
+    if (admin && mainSubject) getJson(`/api/programs/enrol?subject=${mainSubject}`).then((d) => setEnrolled(d.students)).catch((e) => setErr(e.message));
+  }, [id, admin, mainSubject]);
   useEffect(() => {
     if (!data?.canManage) return;
     if (tab === 'review') getJson(`/api/courses/${id}/attempts`).then((d) => setAttempts(d.attempts)).catch((e) => setErr(e.message));
-    if (tab === 'students') getJson(`/api/courses/${id}/students`).then(setStudents).catch((e) => setErr(e.message));
-  }, [tab, id, data?.canManage]);
+    if (tab === 'tasks') getJson(`/api/courses/${id}/uploads`).then((d) => setUploads(d.uploads)).catch((e) => setErr(e.message));
+    if (tab === 'students' || tab === 'outline') loadStudents();
+  }, [tab, id, data?.canManage, loadStudents]);
 
   if (err && !data) return <Empty title={err} />;
   if (!data || !user) return <Spinner />;
@@ -54,11 +73,16 @@ export default function CoursePage({ params }) {
     all[0];
   const minutes = all.reduce((a, i) => a + (i.minutes || 0), 0);
   const recordings = (data.attempts || []).length;
+  const taskFiles = (data.uploads || []).length;
+  const hasKind = (k) => all.some((i) => i.kind === k);
+  const showOutline = !!course.program || (course.outline || []).length > 0;
+  const back = course.program ? headingOf(course.program) : null;
+  const accessOf = (sid) => (enrolled || []).find((e) => String(e._id) === String(sid));
 
   return (
     <>
-      <Link href="/courses" className="mb-3 inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-maroon">
-        ← All courses
+      <Link href={back ? `/programs/${back.key}` : '/courses'} className="mb-3 inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-maroon">
+        ← {back ? back.label : 'All courses'}
       </Link>
 
       <section className="card mb-5 overflow-hidden">
@@ -69,16 +93,25 @@ export default function CoursePage({ params }) {
               <h1 className="mt-1 text-2xl font-bold">{course.title}</h1>
               {course.subtitle && <p className="mt-1 text-sm text-maroon-100/90">{course.subtitle}</p>}
               <div className="mt-3 flex flex-wrap gap-2 text-xs text-white/80">
+                {course.program && <span className="rounded-full bg-gold/90 px-2.5 py-1 font-semibold text-maroon-900">{programLabel(course.program)}</span>}
                 {course.level && <span className="rounded-full bg-white/15 px-2.5 py-1">{course.level}</span>}
                 <span className="rounded-full bg-white/15 px-2.5 py-1">
-                  {course.units.length} units · {all.length} activities
+                  {course.units.length} module{course.units.length === 1 ? '' : 's'} · {all.length} activities
+                  {(course.outline || []).length ? ` · ${course.outline.length} topics` : ''}
                 </span>
+                {course.totalHours > 0 && <span className="rounded-full bg-white/15 px-2.5 py-1">{course.totalHours} hours</span>}
+                {(course.startDate || course.endDate) && (
+                  <span className="rounded-full bg-white/15 px-2.5 py-1">
+                    {course.startDate ? fmtDay(course.startDate) : '…'} – {course.endDate ? fmtDay(course.endDate) : '…'}
+                  </span>
+                )}
+                {!staff && <AccessNote endDate={data.endDate} locked={data.locked} />}
                 {minutes > 0 && <span className="rounded-full bg-white/15 px-2.5 py-1">about {Math.round(minutes / 5) * 5} minutes</span>}
                 {!course.published && <span className="rounded-full bg-amber-400/90 px-2.5 py-1 text-amber-950">Hidden from students</span>}
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
-              {!staff && nextItem && (
+              {!staff && nextItem && !data.locked && (
                 <Link href={`/courses/${id}/${nextItem._id}`} className="btn bg-gold font-bold text-maroon-900 hover:bg-gold-400">
                   <Icon name="play" className="h-4 w-4" /> {done.size ? 'Continue' : 'Start the course'}
                 </Link>
@@ -95,6 +128,12 @@ export default function CoursePage({ params }) {
               )}
             </div>
           </div>
+          {data.locked && (
+            <p className="mt-4 rounded-lg bg-white/10 px-3 py-2 text-sm text-white/90">
+              This course has finished for you, so the material is closed. You can still see the outline and your feedback. Contact the office if you need more
+              time.
+            </p>
+          )}
           {progress && (
             <div className="mt-5">
               <div className="mb-1 flex justify-between text-xs text-white/80">
@@ -128,10 +167,16 @@ export default function CoursePage({ params }) {
             )}
             {staff && (
               <p className="mt-3 text-xs text-slate-500">
-                For:{' '}
-                {course.subjects.length
-                  ? course.subjects.map((s) => `${s.classRoom?.name || ''} · ${s.name}${s.teacher?.name ? ` (${s.teacher.name})` : ''}`).join(', ')
-                  : 'no batch linked yet — Edit course to link one'}
+                {course.main ? (
+                  <>Trainer: {course.subjects[0]?.teacher?.name || 'not assigned yet'}</>
+                ) : (
+                  <>
+                    For:{' '}
+                    {course.subjects.length
+                      ? course.subjects.map((s) => `${s.classRoom?.name || ''} · ${s.name}${s.teacher?.name ? ` (${s.teacher.name})` : ''}`).join(', ')
+                      : 'no batch linked yet — Edit course to link one'}
+                  </>
+                )}
               </p>
             )}
           </div>
@@ -140,15 +185,20 @@ export default function CoursePage({ params }) {
 
       <Tabs
         tabs={[
-          { key: 'contents', label: 'Contents' },
+          { key: 'contents', label: 'Modules' },
+          ...(showOutline ? [{ key: 'outline', label: 'Outline' }] : []),
           ...(staff
             ? data.canManage
               ? [
-                  { key: 'review', label: 'Speaking to review', count: data.toReview },
-                  { key: 'students', label: 'Student progress' },
+                  ...(hasKind('task') || data.toCheck ? [{ key: 'tasks', label: 'Tasks to check', count: data.toCheck || null }] : []),
+                  ...(hasKind('speaking') || data.toReview ? [{ key: 'review', label: 'Speaking to review', count: data.toReview || null }] : []),
+                  { key: 'students', label: course.main && admin ? 'Students & enrolment' : 'Student progress' },
                 ]
               : []
-            : [{ key: 'practice', label: 'My speaking practice', count: recordings || null }]),
+            : [
+                ...(hasKind('task') || taskFiles ? [{ key: 'mytasks', label: 'My task files', count: taskFiles || null }] : []),
+                ...(hasKind('speaking') || recordings ? [{ key: 'practice', label: 'My speaking practice', count: recordings || null }] : []),
+              ]),
         ]}
         value={tab}
         onChange={setTab}
@@ -196,18 +246,57 @@ export default function CoursePage({ params }) {
                     })}
                   </ul>
                 ) : (
-                  <p className="px-5 py-4 text-sm text-slate-500">Nothing in this unit yet.</p>
+                  <p className="px-5 py-4 text-sm text-slate-500">Nothing in this module yet.</p>
                 )}
               </section>
             );
           })}
           {!course.units.length && (
             <div className="card">
-              <Empty title="This course is empty" hint={data.canManage ? 'Press Edit course to add units and activities.' : undefined} />
+              <Empty title="This course is empty" hint={data.canManage ? 'Press Edit course to add modules and activities.' : undefined} />
             </div>
           )}
         </div>
       )}
+
+      {tab === 'outline' && (
+        <OutlinePanel course={course} courseId={id} canManage={data.canManage} progress={progress} students={data.canManage ? students : null} onChanged={loadStudents} />
+      )}
+
+      {tab === 'mytasks' &&
+        (!taskFiles ? (
+          <div className="card">
+            <Empty title="No task files yet" hint="Open a task in the modules, do it and upload your file — your trainer will check it." />
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {data.uploads.map((u) => (
+              <div key={u._id} className="card p-4">
+                <p className="mb-2 text-sm font-bold text-slate-800">
+                  <Link href={`/courses/${id}/${u.item}`} className="hover:text-maroon">
+                    {u.itemTitle}
+                  </Link>
+                </p>
+                <TaskFeedback u={u} />
+              </div>
+            ))}
+          </div>
+        ))}
+
+      {tab === 'tasks' &&
+        (!uploads ? (
+          <Spinner />
+        ) : !uploads.length ? (
+          <div className="card">
+            <Empty title="No task files yet" hint="Files students send for task activities appear here." />
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {uploads.map((u) => (
+              <TaskReviewCard key={u._id} u={u} onDone={load} />
+            ))}
+          </div>
+        ))}
 
       {tab === 'practice' &&
         (!recordings ? (
@@ -244,58 +333,130 @@ export default function CoursePage({ params }) {
           </div>
         ))}
 
-      {tab === 'students' &&
-        (!students ? (
-          <Spinner />
-        ) : !students.students.length ? (
-          <div className="card">
-            <Empty title="No students yet" hint="Link the course to a batch (Edit course) — its students appear here." />
-          </div>
-        ) : (
-          <div className="card overflow-x-auto p-0">
-            <table className="w-full text-sm sm:min-w-[720px]">
-              <thead>
-                <tr className="border-b border-slate-100 text-left text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                  <th className="px-5 py-2.5">Student</th>
-                  <th className="px-3 py-2.5">Progress</th>
-                  <th className="hidden sm:table-cell px-3 py-2.5 text-right">Practice</th>
-                  <th className="px-3 py-2.5 text-right">Rec<span className="hidden sm:inline">ordings</span></th>
-                  <th className="hidden sm:table-cell px-3 py-2.5 text-right">Avg rating</th>
-                  <th className="hidden sm:table-cell px-5 py-2.5 text-right">Last active</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {students.students.map((s) => (
-                  <tr key={s._id}>
-                    <td className="px-5 py-2.5">
-                      <Link href={`/students/${s._id}`} className="font-semibold text-slate-800 hover:text-maroon">
-                        {s.name}
-                      </Link>
-                      <p className="text-xs text-slate-400">{s.classRoom}</p>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <div className="flex items-center gap-2">
-                        <div className="h-2 w-16 overflow-hidden rounded-full bg-slate-100 sm:w-28">
-                          <div className="h-full rounded-full bg-gold" style={{ width: `${s.percent}%` }} />
-                        </div>
-                        <span className="text-xs text-slate-600">
-                          {s.done}/{students.items}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="hidden sm:table-cell px-3 py-2.5 text-right">{s.practiceMins ? `${s.practiceMins} min` : '—'}</td>
-                    <td className="px-3 py-2.5 text-right">
-                      {s.recordings || '—'}
-                      {s.recordings > s.reviewed && <Badge tone="amber">{s.recordings - s.reviewed} new</Badge>}
-                    </td>
-                    <td className="hidden sm:table-cell px-3 py-2.5 text-right">{s.avgRating ? `${s.avgRating} ★` : '—'}</td>
-                    <td className="hidden sm:table-cell px-5 py-2.5 text-right text-xs text-slate-500">{fmtDate(s.lastAt)}</td>
+      {tab === 'students' && (
+        <>
+          {admin && course.main && (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-slate-600">
+                {enrolled ? `${enrolled.length} enrolled` : ''}
+                {course.endDate ? ` · course ends ${fmtDay(course.endDate)}` : ''}
+              </p>
+              <button className="btn-primary" onClick={() => setEnrolling(true)}>
+                <Icon name="plus" className="h-4 w-4" /> Enrol students
+              </button>
+            </div>
+          )}
+          {!students ? (
+            <Spinner />
+          ) : !students.students.length ? (
+            <div className="card">
+              <Empty
+                title="No students yet"
+                hint={course.main ? (admin ? 'Press Enrol students to add them.' : 'The office enrols students into this course.') : 'Link the course to a batch (Edit course) — its students appear here.'}
+              />
+            </div>
+          ) : (
+            <div className="card overflow-x-auto p-0">
+              <table className="w-full text-sm sm:min-w-[860px]">
+                <thead>
+                  <tr className="border-b border-slate-100 text-left text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                    <th className="px-5 py-2.5">Student</th>
+                    <th className="px-3 py-2.5">Activities</th>
+                    {students.topics > 0 && <th className="hidden sm:table-cell px-3 py-2.5">Outline</th>}
+                    <th className="hidden sm:table-cell px-3 py-2.5">Not started</th>
+                    <th className="hidden sm:table-cell px-3 py-2.5 text-right">Practice</th>
+                    {(hasKind('task') || hasKind('speaking')) && <th className="hidden sm:table-cell px-3 py-2.5 text-right">Sent</th>}
+                    <th className="hidden sm:table-cell px-3 py-2.5 text-right">Last active</th>
+                    {course.main && <th className="px-5 py-2.5 text-right">Access</th>}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ))}
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {students.students.map((s) => {
+                    const acc = accessOf(s._id);
+                    return (
+                      <tr key={s._id} className={s.locked ? 'bg-slate-50/70' : ''}>
+                        <td className="px-5 py-2.5">
+                          <Link href={`/students/${s._id}`} className="font-semibold text-slate-800 hover:text-maroon">
+                            {s.name}
+                          </Link>
+                          <p className="text-xs text-slate-400">{s.classRoom}</p>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="flex items-center gap-2">
+                            <div className="h-2 w-16 overflow-hidden rounded-full bg-slate-100 sm:w-24">
+                              <div className="h-full rounded-full bg-gold" style={{ width: `${s.percent}%` }} />
+                            </div>
+                            <span className="text-xs text-slate-600">
+                              {s.done}/{students.items}
+                            </span>
+                          </div>
+                        </td>
+                        {students.topics > 0 && (
+                          <td className="hidden sm:table-cell px-3 py-2.5 text-xs text-slate-600">
+                            {s.covered.length}/{students.topics} covered
+                          </td>
+                        )}
+                        <td className="hidden sm:table-cell px-3 py-2.5 text-xs text-slate-600" title={s.notStarted.map((x) => x.title).join(', ')}>
+                          {s.notStarted.length ? `${s.notStarted.length} activit${s.notStarted.length === 1 ? 'y' : 'ies'}` : <span className="font-semibold text-emerald-700">All done</span>}
+                        </td>
+                        <td className="hidden sm:table-cell px-3 py-2.5 text-right">{s.practiceMins ? `${s.practiceMins} min` : '—'}</td>
+                        {(hasKind('task') || hasKind('speaking')) && (
+                          <td className="hidden sm:table-cell px-3 py-2.5 text-right">
+                            {s.tasks + s.recordings || '—'}
+                            {s.tasksWaiting + (s.recordings - s.reviewed) > 0 && <Badge tone="amber">{s.tasksWaiting + (s.recordings - s.reviewed)} new</Badge>}
+                          </td>
+                        )}
+                        <td className="hidden sm:table-cell px-3 py-2.5 text-right text-xs text-slate-500">{fmtDate(s.lastAt || s.lastSeenAt)}</td>
+                        {course.main && (
+                          <td className="px-5 py-2.5 text-right text-xs">
+                            {s.locked ? (
+                              <Badge tone="slate">Ended {fmtDay(s.endDate)}</Badge>
+                            ) : s.endDate ? (
+                              <span className="text-slate-600">until {fmtDay(s.endDate)}</span>
+                            ) : (
+                              <span className="text-slate-400">no end date</span>
+                            )}
+                            {admin && acc && (
+                              <button type="button" className="ml-2 font-semibold text-maroon hover:underline" onClick={() => setAccess(acc)}>
+                                {s.locked ? 'Extend' : 'Change'}
+                              </button>
+                            )}
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {admin && course.main && (
+            <>
+              <EnrolModal
+                open={enrolling}
+                onClose={() => setEnrolling(false)}
+                subject={mainSubject}
+                courseDates={{ start: course.startDate, end: course.endDate, hours: course.totalHours || '' }}
+                already={(enrolled || []).map((e) => String(e._id))}
+                onDone={() => {
+                  setEnrolling(false);
+                  loadStudents();
+                }}
+              />
+              <AccessModal
+                open={!!access}
+                row={access}
+                subject={mainSubject}
+                onClose={() => setAccess(null)}
+                onDone={() => {
+                  setAccess(null);
+                  loadStudents();
+                }}
+              />
+            </>
+          )}
+        </>
+      )}
     </>
   );
 }

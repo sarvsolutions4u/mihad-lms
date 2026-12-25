@@ -1,5 +1,5 @@
 import { dbConnect } from '@/lib/db';
-import { Course, SpeakingAttempt } from '@/models';
+import { Course, SpeakingAttempt, CourseUpload } from '@/models';
 import { requireSession } from '@/lib/auth';
 import { ok, handleError } from '@/lib/api';
 import { courseContext, courseScope, canManage } from '@/lib/courses';
@@ -13,12 +13,20 @@ export async function GET() {
     if (!['admin', 'teacher', 'student'].includes(session.role)) return ok({ count: 0 });
     await dbConnect();
     if (session.role === 'student') {
-      return ok({ count: await SpeakingAttempt.countDocuments({ student: session.uid, status: 'reviewed', seen: false }), kind: 'feedback' });
+      const [a, u] = await Promise.all([
+        SpeakingAttempt.countDocuments({ student: session.uid, status: 'reviewed', seen: false }),
+        CourseUpload.countDocuments({ student: session.uid, status: 'reviewed', seen: false }),
+      ]);
+      return ok({ count: a + u, kind: 'feedback' });
     }
     const ctx = await courseContext(session);
     const courses = await Course.find(courseScope(session, ctx)).select('subjects createdBy').lean();
     const ids = courses.filter((c) => canManage(session, ctx, c)).map((c) => c._id);
-    return ok({ count: await SpeakingAttempt.countDocuments({ course: { $in: ids }, status: 'submitted' }), kind: 'review' });
+    const [a, u] = await Promise.all([
+      SpeakingAttempt.countDocuments({ course: { $in: ids }, status: 'submitted' }),
+      CourseUpload.countDocuments({ course: { $in: ids }, status: 'submitted' }),
+    ]);
+    return ok({ count: a + u, kind: 'review' });
   } catch (err) {
     return handleError(err);
   }

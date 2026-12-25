@@ -4,6 +4,7 @@ import { Course, CourseProgress } from '@/models';
 import { requireSession } from '@/lib/auth';
 import { ok, fail, handleError } from '@/lib/api';
 import { courseContext, courseScope, flatItems } from '@/lib/courses';
+import { courseLockFor } from '@/lib/programCourses';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,8 +20,9 @@ export async function POST(req, { params }) {
     await dbConnect();
     if (!mongoose.Types.ObjectId.isValid(String(id))) return fail('Course not found', 404);
     const ctx = await courseContext(session);
-    const course = await Course.findOne({ _id: id, ...courseScope(session, ctx) }).select('units._id units.items._id').lean();
+    const course = await Course.findOne({ _id: id, ...courseScope(session, ctx) }).select('subjects units._id units.items._id').lean();
     if (!course) return fail('Course not found', 404);
+    if ((await courseLockFor(session.uid, course, ctx)).locked) return fail('This course has ended for you', 403);
     const b = await req.json();
     const item = flatItems(course).find((i) => String(i._id) === String(b.item));
     if (!item) return fail('Item not found', 404);

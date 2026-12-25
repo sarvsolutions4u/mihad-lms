@@ -3,7 +3,7 @@ import { dbConnect } from '@/lib/db';
 import { StoredFile } from '@/models';
 import { requireSession } from '@/lib/auth';
 import { typeFor, newFileId, MAX_FILE_BYTES } from '@/lib/files';
-import { r2Configured, presign, R2_MAX_MB } from '@/lib/r2';
+import { r2Configured, presign, R2_MAX_MB, STAFF_MAX_MB } from '@/lib/r2';
 import { ok, fail, handleError } from '@/lib/api';
 
 export const dynamic = 'force-dynamic';
@@ -11,8 +11,8 @@ export const dynamic = 'force-dynamic';
 /** Which upload route is active, and the size limit to show people. */
 export async function GET() {
   try {
-    await requireSession();
-    return ok(r2Configured() ? { mode: 'r2', maxMB: R2_MAX_MB } : { mode: 'direct', maxMB: MAX_FILE_BYTES / 1024 / 1024 });
+    const session = await requireSession();
+    return ok(r2Configured() ? { mode: 'r2', maxMB: maxMBFor(session.role) } : { mode: 'direct', maxMB: MAX_FILE_BYTES / 1024 / 1024 });
   } catch (err) {
     return handleError(err);
   }
@@ -26,6 +26,8 @@ export async function GET() {
  * back to POST /api/upload (stored in the database, 4 MB limit).
  */
 const MESSAGE_MAX_MB = 20;
+// trainers and the office upload recorded sessions, so they get more room than students
+const maxMBFor = (role) => (['admin', 'teacher'].includes(role) ? STAFF_MAX_MB : R2_MAX_MB);
 
 export async function POST(req) {
   try {
@@ -40,11 +42,12 @@ export async function POST(req) {
     const contentType = typeFor(fileName);
     if (!contentType) return fail('This file type is not allowed. Use PDF, Word, Excel, PowerPoint, images, audio, MP4 or ZIP.', 415);
     if (!(Number(size) > 0)) return fail('The file is empty', 422);
-    if (Number(size) > R2_MAX_MB * 1024 * 1024) {
-      return fail(`File is larger than ${R2_MAX_MB} MB. For long videos, paste a YouTube or Google Drive link instead.`, 413);
+    const maxMB = maxMBFor(session.role);
+    if (Number(size) > maxMB * 1024 * 1024) {
+      return fail(`File is larger than ${maxMB} MB. For long videos, paste a YouTube or Google Drive link instead.`, 413);
     }
 
-    const meta = { purpose: ['fee', 'submission', 'message', 'speaking'].includes(purpose) ? purpose : 'general' };
+    const meta = { purpose: ['fee', 'submission', 'message', 'speaking', 'coursetask'].includes(purpose) ? purpose : 'general' };
     if (meta.purpose === 'fee') {
       if (session.role !== 'admin') return fail('Only the office can upload fee documents', 403);
       if (!mongoose.Types.ObjectId.isValid(String(student || ''))) return fail('Choose the student first', 422);
@@ -70,7 +73,7 @@ export async function POST(req) {
     });
 
     const uploadUrl = await presign('PUT', key, { expires: 900 });
-    return ok({ mode: 'r2', id, uploadUrl, contentType, maxMB: R2_MAX_MB });
+    return ok({ mode: 'r2', id, uploadUrl, contentType, maxMB });
   } catch (err) {
     return handleError(err);
   }

@@ -1,12 +1,39 @@
 /** Shared by pages: programme types, session kinds and weekdays. */
 
 export const PROGRAMS = [
-  { value: 'academic', label: 'Academic', hint: 'School subjects (GED, IGCSE, NIOS…) — topics planned ahead on a fixed schedule' },
-  { value: 'short_term', label: 'Short-term upskilling', hint: 'Courses by hours with day/time slots — topics recorded after each class' },
+  { value: 'academic', label: 'Academic', hint: 'School subjects (CBSE, IGCSE, NIOS, GED…) — topics planned ahead on a fixed schedule' },
+  { value: 'exam_prep', label: 'Exam Preparation', hint: 'Exam-focused batches — a course outline, tests, parents can follow progress' },
+  { value: 'short_term', label: 'Short-term upskilling', hint: 'Courses by hours with day/time slots — a course outline, topics ticked after each class' },
+  { value: 'acca', label: 'ACCA', hint: 'ACCA papers by hours with day/time slots — a course outline per paper' },
   { value: 'university', label: 'University & Diploma', hint: 'Planned topics; a one-to-one absence moves the schedule forward' },
 ];
 export const programLabel = (v) => PROGRAMS.find((p) => p.value === v)?.label || 'Academic';
-export const programTone = (v) => ({ academic: 'slate', short_term: 'gold', university: 'maroon' }[v] || 'slate');
+export const programTone = (v) => ({ academic: 'slate', exam_prep: 'blue', short_term: 'gold', acca: 'green', university: 'maroon' }[v] || 'slate');
+
+/**
+ * The four main headings of the portal. Each student sees only the headings
+ * they are enrolled in. University & Diploma sits under Academics.
+ */
+export const HEADINGS = [
+  { key: 'academics', label: 'Academics', icon: 'school', types: ['academic', 'university'], newType: null, blurb: 'School subjects and tuition batches.' },
+  { key: 'exam-prep', label: 'Exam Preparations', icon: 'target', types: ['exam_prep'], newType: 'exam_prep', blurb: 'Exam-focused batches with a course outline and practice material.' },
+  { key: 'upskilling', label: 'Upskilling Courses', icon: 'rocket', types: ['short_term'], newType: 'short_term', blurb: 'Short courses: your practice guide between classes.' },
+  { key: 'acca', label: 'ACCA', icon: 'award', types: ['acca'], newType: 'acca', blurb: 'ACCA coaching, one course per paper.' },
+];
+export const headingOf = (type) => HEADINGS.find((h) => h.types.includes(type || 'academic')) || HEADINGS[0];
+export const headingByKey = (key) => HEADINGS.find((h) => h.key === key);
+
+/** Parents can follow these programmes (academic tuition and exam preparation). */
+export const PARENT_PROGRAMS = ['academic', 'university', 'exam_prep'];
+export const parentsSee = (type) => PARENT_PROGRAMS.includes(type || 'academic');
+/** These programmes follow a course outline instead of the dated academic plan. */
+export const OUTLINE_PROGRAMS = ['exam_prep', 'short_term', 'acca'];
+export const usesOutline = (type) => OUTLINE_PROGRAMS.includes(type);
+/** Courses by hours, with each student's weekly day/time slots. */
+export const HOUR_PROGRAMS = ['short_term', 'acca'];
+export const byHours = (type) => HOUR_PROGRAMS.includes(type);
+/** One-to-one classes: when the only student is absent, the schedule moves forward. */
+export const oneToOne = (type) => ['short_term', 'acca', 'university'].includes(type);
 
 export const KINDS = [
   { value: 'class', label: 'Class', hint: 'Topic to be taught', tone: 'maroon' },

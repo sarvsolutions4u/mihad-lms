@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import Icon from './Icon';
 import { Logo } from './ui';
 import { useSession, roleLabel } from './SessionProvider';
+import { HEADINGS } from '@/lib/programs';
 
 const NAV = [
   { href: '/dashboard', label: 'Dashboard', icon: 'dashboard', roles: ['admin', 'teacher', 'student', 'parent'] },
@@ -33,6 +34,25 @@ export default function Shell({ children }) {
   const [open, setOpen] = useState(false);
 
   const items = NAV.filter((n) => !user || n.roles.includes(user.role));
+
+  // the four main headings — each person sees only the ones they are enrolled in / teach
+  const [headings, setHeadings] = useState([]);
+  useEffect(() => {
+    if (!user) return;
+    let alive = true;
+    const load = () =>
+      fetch('/api/programs', { cache: 'no-store' })
+        .then((r) => r.json())
+        .then((d) => alive && d?.ok && setHeadings(d.headings || []))
+        .catch(() => {});
+    load();
+    window.addEventListener('programs:changed', load);
+    return () => {
+      alive = false;
+      window.removeEventListener('programs:changed', load);
+    };
+  }, [user]);
+  const headingItems = HEADINGS.filter((h) => headings.includes(h.key));
 
   // fee alerts badge for the office
   const [feeAlerts, setFeeAlerts] = useState(0);
@@ -115,15 +135,7 @@ export default function Shell({ children }) {
     router.refresh();
   }
 
-  const sidebar = (
-    <nav className="flex h-full flex-col">
-      <div className="border-b border-white/10 px-5 pb-4 pt-5">
-        <Logo className="h-14 w-auto" />
-        <span className="mt-2 block text-[9px] font-semibold uppercase tracking-[0.2em] text-white/60">Learning Portal</span>
-      </div>
-
-      <ul className="flex-1 space-y-0.5 overflow-y-auto px-3 py-4">
-        {items.map((item) => {
+  function navLink(item) {
           const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
           return (
             <li key={item.href}>
@@ -141,7 +153,7 @@ export default function Shell({ children }) {
                 {item.href === '/courses' && courseBadge > 0 && (
                   <span
                     className="ml-auto rounded-full bg-gold px-2 py-0.5 text-[10px] font-bold text-maroon-900"
-                    title={user?.role === 'student' ? `${courseBadge} new feedback` : `${courseBadge} recordings to review`}
+                    title={user?.role === 'student' ? `${courseBadge} new feedback` : `${courseBadge} recordings or task files to check`}
                   >
                     {courseBadge}
                   </span>
@@ -162,7 +174,23 @@ export default function Shell({ children }) {
               </Link>
             </li>
           );
-        })}
+  }
+
+  const sidebar = (
+    <nav className="flex h-full flex-col">
+      <div className="border-b border-white/10 px-5 pb-4 pt-5">
+        <Logo className="h-14 w-auto" />
+        <span className="mt-2 block text-[9px] font-semibold uppercase tracking-[0.2em] text-white/60">Learning Portal</span>
+      </div>
+
+      <ul className="flex-1 space-y-0.5 overflow-y-auto px-3 py-4">
+        {items.slice(0, 1).map((item) => navLink(item))}
+        {headingItems.length > 0 && (
+          <li className="px-3 pb-1 pt-3 text-[10px] font-bold uppercase tracking-[0.18em] text-white/45">Programmes</li>
+        )}
+        {headingItems.map((h) => navLink({ href: `/programs/${h.key}`, label: h.label, icon: h.icon }))}
+        {headingItems.length > 0 && <li className="px-3 pb-1 pt-3 text-[10px] font-bold uppercase tracking-[0.18em] text-white/45">Learning</li>}
+        {items.slice(1).map((item) => navLink(item))}
       </ul>
 
       <div className="border-t border-white/10 p-3">

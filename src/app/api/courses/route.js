@@ -1,5 +1,7 @@
 import { dbConnect } from '@/lib/db';
-import { Course, CourseProgress, SpeakingAttempt } from '@/models';
+import { Course, CourseProgress, SpeakingAttempt, CourseUpload, User } from '@/models';
+import { enrolmentOf, isExpired } from '@/lib/programCourses';
+import { todayISO } from '@/lib/api';
 import { requireSession } from '@/lib/auth';
 import { ok, fail, handleError } from '@/lib/api';
 import { courseContext, courseScope, canManage, flatItems, cleanUnits, mergeSubjects, fromLibrary } from '@/lib/courses';
@@ -20,8 +22,17 @@ export async function GET() {
     const ids = courses.map((c) => c._id);
     let progress = [];
     let pending = [];
-    if (session.role === 'student') progress = await CourseProgress.find({ course: { $in: ids }, student: session.uid }).lean();
-    else pending = await SpeakingAttempt.aggregate([{ $match: { course: { $in: ids }, status: 'submitted' } }, { $group: { _id: '$course', n: { $sum: 1 } } }]);
+    let me = null;
+    if (session.role === 'student') {
+      [progress, me] = await Promise.all([CourseProgress.find({ course: { $in: ids }, student: session.uid }).lean(), User.findById(session.uid).select('courses').lean()]);
+    } else {
+      const [a, u] = await Promise.all([
+        SpeakingAttempt.aggregate([{ $match: { course: { $in: ids }, status: 'submitted' } }, { $group: { _id: '$course', n: { $sum: 1 } } }]),
+        CourseUpload.aggregate([{ $match: { course: { $in: ids }, status: 'submitted' } }, { $group: { _id: '$course', n: { $sum: 1 } } }]),
+      ]);
+      pending = [...a, ...u];
+    }
+    const today = todayISO();
     const out = courses.map((c) => {
       const items = flatItems(c);
       const p = progress.find((x) => String(x.course) === String(c._id));
@@ -41,7 +52,15 @@ export async function GET() {
         done,
         percent: items.length ? Math.round((done / items.length) * 100) : 0,
         lastAt: p?.lastAt || null,
-        toReview: pending.find((x) => String(x._id) === String(c._id))?.n || 0,
+        toReview: pending.filter((x) => String(x._id) === String(c._id)).reduce((a, x) => a + x.n, 0),
+        program: c.program || '',
+        main: !!c.main,
+        locked: me
+          ? (() => {
+              const rel = (c.subjects || []).map((x) => String(x._id || x)).filter((x) => ctx.subjectIds.includes(x));
+              return rel.length > 0 && rel.every((x) => isExpired(enrolmentOf(me, x), today));
+            })()
+          : false,
         canManage: canManage(session, ctx, c),
       };
     });

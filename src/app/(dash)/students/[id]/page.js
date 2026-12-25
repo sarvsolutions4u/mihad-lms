@@ -15,6 +15,7 @@ import CourseProgress from '@/components/CourseProgress';
 import { PersonActivity } from '@/components/Activity';
 import { SessionChip } from '@/components/Sessions';
 import { programLabel, programTone } from '@/lib/programs';
+import { EnrolModal as CourseEnrolModal } from '@/components/course/Programme';
 
 const feeTone = (s) => ({ paid: 'green', overdue: 'red', partial: 'amber', pending: 'slate' }[s] || 'slate');
 const money = (n, c = 'AED') => `${c} ${(Number(n) || 0).toLocaleString()}`;
@@ -29,6 +30,9 @@ export default function StudentPage() {
   const [tab, setTab] = useState('upcoming');
   const [enrolOpen, setEnrolOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [courseEnrol, setCourseEnrol] = useState(false);
+  const [pickSubject, setPickSubject] = useState('');
+  const [progCourses, setProgCourses] = useState([]);
 
   const load = useCallback(async () => {
     try {
@@ -138,6 +142,61 @@ export default function StudentPage() {
                 </ul>
               ) : (
                 <p className="text-sm text-slate-500">No parent account linked.</p>
+              )}
+            </Card>
+          )}
+
+          {(data.programCourses?.length > 0 || user?.role === 'admin') && (
+            <Card
+              title="Courses"
+              action={
+                user?.role === 'admin' && (
+                  <button
+                    className="text-xs font-semibold text-maroon hover:underline"
+                    onClick={async () => {
+                      const rows = [];
+                      for (const h of ['exam-prep', 'upskilling', 'acca']) {
+                        const d = await api.get(`/api/programs?heading=${h}`).catch(() => ({ rows: [] }));
+                        rows.push(...(d.rows || []));
+                      }
+                      setProgCourses(rows);
+                      setPickSubject('');
+                      setCourseEnrol(true);
+                    }}
+                  >
+                    Enrol in a course
+                  </button>
+                )
+              }
+              bodyClass="px-5 py-4"
+            >
+              {data.programCourses?.length ? (
+                <ul className="space-y-2.5">
+                  {data.programCourses.map((c) => (
+                    <li key={c.subject} className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        {c.course ? (
+                          <Link href={`/courses/${c.course}`} className="block truncate text-sm font-semibold text-maroon hover:underline">
+                            {c.name}
+                          </Link>
+                        ) : (
+                          <span className="block truncate text-sm font-semibold text-slate-800">{c.name}</span>
+                        )}
+                        <span className="block text-xs text-slate-500">
+                          {programLabel(c.programType)}
+                          {c.teacher ? ` · ${c.teacher}` : ''}
+                        </span>
+                      </div>
+                      {c.locked ? (
+                        <Badge tone="slate">Ended {fmtDate(c.endDate)}</Badge>
+                      ) : c.endDate ? (
+                        <span className="shrink-0 text-xs text-slate-500">until {fmtDate(c.endDate)}</span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-slate-500">Not enrolled in any Exam Preparation, Upskilling or ACCA course.</p>
               )}
             </Card>
           )}
@@ -376,6 +435,54 @@ export default function StudentPage() {
             setError(e.message);
             setConfirm(false);
           }
+        }}
+      />
+      {courseEnrol && (
+        <Modal
+          open
+          onClose={() => setCourseEnrol(false)}
+          title={`Enrol ${student.name} in a course`}
+          footer={
+            <>
+              <button className="btn-ghost" onClick={() => setCourseEnrol(false)}>
+                Cancel
+              </button>
+              <button className="btn-primary" disabled={!pickSubject} onClick={() => setCourseEnrol('dates')}>
+                Next
+              </button>
+            </>
+          }
+        >
+          {!progCourses.length ? (
+            <Empty title="No courses yet" hint="Create one under Exam Preparations, Upskilling Courses or ACCA." />
+          ) : (
+            <select className="input" value={pickSubject} onChange={(e) => setPickSubject(e.target.value)}>
+              <option value="">Choose a course…</option>
+              {progCourses
+                .filter((r) => !(data.programCourses || []).some((c) => String(c.subject) === String(r.subject._id)))
+                .map((r) => (
+                  <option key={r.subject._id} value={r.subject._id}>
+                    {programLabel(r.classRoom.programType)} — {r.main?.title || r.subject.name}
+                    {r.subject.teacher ? ` (${r.subject.teacher})` : ''}
+                  </option>
+                ))}
+            </select>
+          )}
+        </Modal>
+      )}
+      <CourseEnrolModal
+        open={courseEnrol === 'dates'}
+        onClose={() => setCourseEnrol(false)}
+        subject={pickSubject}
+        fixedStudent={student}
+        courseDates={(() => {
+          const r = progCourses.find((x) => String(x.subject._id) === String(pickSubject));
+          return r ? { start: r.dates?.start || '', end: r.dates?.end || '', hours: r.main?.hours || '' } : undefined;
+        })()}
+        onDone={() => {
+          setCourseEnrol(false);
+          setNotice('Enrolled');
+          load();
         }}
       />
     </>

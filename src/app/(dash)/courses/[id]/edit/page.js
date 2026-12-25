@@ -10,6 +10,8 @@ import SubjectPicker from '@/components/course/SubjectPicker';
 import { uploadFile } from '@/lib/upload';
 import { ITEM_KINDS, parseScript, linesToScript } from '@/lib/courseShared';
 import { fmtSize } from '@/lib/fileTypes';
+import { OutlineEditor } from '@/components/course/Programme';
+import { programLabel } from '@/lib/programs';
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 const BLANK = {
@@ -18,6 +20,8 @@ const BLANK = {
   file: { title: 'Reading', minutes: 5, body: '' },
   notes: { title: 'Useful phrases', minutes: 3, body: '## Useful phrases\n- …' },
   speaking: { title: 'Speaking task', minutes: 2, prompt: 'Record about 1 minute: …', tips: '', maxSecs: 90 },
+  video: { title: 'Recorded session', minutes: 30, body: '', link: '' },
+  task: { title: 'Practice task', minutes: 20, prompt: 'Do the exercise and upload your file.', tips: '' },
 };
 
 /** Upload one file and hand back { url, name, size }. */
@@ -170,6 +174,47 @@ function ItemEditor({ it, set }) {
           </span>
         </label>
       )}
+      {it.kind === 'video' && (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <UploadButton label={it.file?.url ? 'Replace video' : 'Upload a video (MP4, up to 500 MB)'} accept=".mp4,.m4v,.mov,.webm" onDone={(f) => set({ file: f, link: '' })} />
+            {it.file?.url ? (
+              <span className="text-xs text-slate-600">
+                🎬 {it.file.name} {it.file.size ? `(${fmtSize(it.file.size)})` : ''}{' '}
+                <button type="button" className="font-semibold text-red-600 hover:underline" onClick={() => set({ file: undefined })}>
+                  Remove
+                </button>
+              </span>
+            ) : (
+              <span className="text-xs text-slate-500">or paste a link below</span>
+            )}
+          </div>
+          {!it.file?.url && (
+            <label className="block">
+              <span className="label">YouTube or Google Drive link</span>
+              <input className="input" placeholder="https://youtu.be/… or https://drive.google.com/file/d/…" value={it.link || ''} onChange={(e) => set({ link: e.target.value })} />
+              <span className="mt-1 block text-[11px] text-slate-500">For long recordings, an unlisted YouTube video or a Drive file shared “Anyone with the link” plays inside the portal.</span>
+            </label>
+          )}
+          <label className="block">
+            <span className="label">What this session covers (optional)</span>
+            <textarea className="input min-h-[70px]" value={it.body || ''} onChange={(e) => set({ body: e.target.value })} />
+          </label>
+        </>
+      )}
+      {it.kind === 'task' && (
+        <>
+          <label className="block">
+            <span className="label">What should the student do and upload?</span>
+            <textarea className="input min-h-[120px]" value={it.prompt || ''} onChange={(e) => set({ prompt: e.target.value })} />
+          </label>
+          <label className="block">
+            <span className="label">Tip (optional)</span>
+            <input className="input" value={it.tips || ''} onChange={(e) => set({ tips: e.target.value })} />
+          </label>
+          <p className="text-[11px] text-slate-500">Students upload a file (Excel, Word, PDF, image…), up to 3 per task. You check them under Tasks to check.</p>
+        </>
+      )}
       {it.kind === 'speaking' && (
         <>
           <label className="block">
@@ -209,6 +254,10 @@ export default function EditCoursePage({ params }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const [justMade, setJustMade] = useState(false);
+  useEffect(() => {
+    setJustMade(new URLSearchParams(window.location.search).has('new'));
+  }, []);
 
   useEffect(() => {
     fetch(`/api/courses/${id}`, { cache: 'no-store' })
@@ -223,6 +272,7 @@ export default function EditCoursePage({ params }) {
           subjects: co.subjects.map((s) => String(s._id)),
           howToText: (co.howTo || []).join('\n'),
           units: co.units.map((u) => ({ ...u, items: u.items.map((it) => ({ ...it })) })),
+          outline: (co.outline || []).map((t) => ({ ...t, items: (t.items || []).map(String) })),
         });
       })
       .catch((e) => setErr(e.message));
@@ -270,6 +320,8 @@ export default function EditCoursePage({ params }) {
         published: c.published,
         howTo: c.howToText.split('\n').map((x) => x.trim()).filter(Boolean),
         subjects: c.subjects,
+        outline: (c.outline || []).filter((t) => String(t.title || '').trim()).map((t) => ({ ...t, _id: t._id && !String(t._id).startsWith('new-') ? t._id : undefined })),
+        ...(user.role === 'admin' && c.program ? { totalHours: c.totalHours, startDate: c.startDate || '', endDate: c.endDate || '' } : {}),
         units: c.units.map((u) => ({ ...u, _id: u._id && !String(u._id).startsWith('new-') ? u._id : undefined, items: u.items.map((it) => ({ ...it, _id: it._id && !String(it._id).startsWith('new-') ? it._id : undefined })) })),
       };
       const r = await fetch(`/api/courses/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -279,7 +331,7 @@ export default function EditCoursePage({ params }) {
       setMsg('Saved');
       // reload to pick up new ids
       const fresh = await (await fetch(`/api/courses/${id}`, { cache: 'no-store' })).json();
-      if (fresh.ok) setC((x) => ({ ...x, units: fresh.course.units }));
+      if (fresh.ok) setC((x) => ({ ...x, units: fresh.course.units, outline: (fresh.course.outline || []).map((t) => ({ ...t, items: (t.items || []).map(String) })) }));
     } catch (e) {
       setErr(e.message);
     } finally {
@@ -312,6 +364,11 @@ export default function EditCoursePage({ params }) {
         </div>
       </div>
       {err && <p className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{err}</p>}
+      {justMade && (
+        <p className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          <b>Course created.</b> Add the outline (the topics students learn) and the modules below, then press Save. Enrol students from the course page.
+        </p>
+      )}
 
       <Card title="Course details" className="mb-5">
         <div className="grid gap-3 sm:grid-cols-2">
@@ -339,28 +396,59 @@ export default function EditCoursePage({ params }) {
             <span className="label">How to use it — one step per line</span>
             <textarea className="input min-h-[90px]" value={c.howToText} onChange={(e) => update({ howToText: e.target.value })} />
           </label>
-          <div className="sm:col-span-2">
-            <span className="label">Batches (subjects) that get this course</span>
-            <SubjectPicker value={c.subjects.filter((s) => !lockedSubjects.includes(s))} locked={lockedSubjects} onChange={(v) => update({ subjects: [...lockedSubjects, ...v] })} />
-          </div>
+          {c.main ? (
+            <p className="text-xs text-slate-500 sm:col-span-2">
+              {programLabel(c.program)} course · students are enrolled from the course page (Students tab).
+            </p>
+          ) : (
+            <div className="sm:col-span-2">
+              <span className="label">Batches (subjects) that get this course</span>
+              <SubjectPicker value={c.subjects.filter((s) => !lockedSubjects.includes(s))} locked={lockedSubjects} onChange={(v) => update({ subjects: [...lockedSubjects, ...v] })} />
+            </div>
+          )}
+          {c.program && user.role === 'admin' && (
+            <div className="grid gap-3 sm:col-span-2 sm:grid-cols-3">
+              <label className="block">
+                <span className="label">Total hours</span>
+                <input className="input" type="number" min="0" value={c.totalHours ?? 0} onChange={(e) => update({ totalHours: e.target.value })} />
+              </label>
+              <label className="block">
+                <span className="label">Start date</span>
+                <input className="input" type="date" value={c.startDate || ''} onChange={(e) => update({ startDate: e.target.value })} />
+              </label>
+              <label className="block">
+                <span className="label">End date</span>
+                <input className="input" type="date" value={c.endDate || ''} onChange={(e) => update({ endDate: e.target.value })} />
+              </label>
+            </div>
+          )}
           <label className="flex items-center gap-2 text-sm text-slate-700 sm:col-span-2">
             <input type="checkbox" checked={c.published} onChange={(e) => update({ published: e.target.checked })} /> Visible to students
           </label>
         </div>
       </Card>
 
+      <Card title="Course outline — what students have to learn" className="mb-5">
+        <p className="mb-3 text-xs text-slate-500">
+          List the topics in teaching order with the planned hours. After each class you tick the topics covered (from the Outline tab or while marking
+          attendance); students see what is done and what comes next.
+        </p>
+        <OutlineEditor value={c.outline || []} onChange={(outline) => update({ outline })} units={c.units} />
+      </Card>
+
+      <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-slate-500">Modules and activities</h2>
       {c.units.map((u, ui) => (
         <section key={u._id || ui} className="card mb-4">
           <header className="flex flex-wrap items-start gap-2 border-b border-slate-100 px-5 py-3">
             <div className="grid w-full min-w-0 gap-2 sm:w-auto sm:flex-1">
               <input className="input font-bold" value={u.title} onChange={(e) => setUnit(ui, { title: e.target.value })} />
-              <input className="input text-sm" placeholder="What this unit covers" value={u.summary || ''} onChange={(e) => setUnit(ui, { summary: e.target.value })} />
+              <input className="input text-sm" placeholder="What this module covers" value={u.summary || ''} onChange={(e) => setUnit(ui, { summary: e.target.value })} />
             </div>
             <div className="ml-auto flex gap-1">
-              <button type="button" className="btn-ghost btn-sm" onClick={() => update({ units: move(c.units, ui, -1) })} aria-label="Move unit up">
+              <button type="button" className="btn-ghost btn-sm" onClick={() => update({ units: move(c.units, ui, -1) })} aria-label="Move module up">
                 ↑
               </button>
-              <button type="button" className="btn-ghost btn-sm" onClick={() => update({ units: move(c.units, ui, 1) })} aria-label="Move unit down">
+              <button type="button" className="btn-ghost btn-sm" onClick={() => update({ units: move(c.units, ui, 1) })} aria-label="Move module down">
                 ↓
               </button>
               <button
@@ -440,8 +528,8 @@ export default function EditCoursePage({ params }) {
         </section>
       ))}
 
-      <button type="button" className="btn-ghost" onClick={() => update({ units: [...c.units, { _id: `new-${uid()}`, title: `Unit ${c.units.length + 1}`, summary: '', items: [] }] })}>
-        <Icon name="plus" className="h-4 w-4" /> Add a unit
+      <button type="button" className="btn-ghost" onClick={() => update({ units: [...c.units, { _id: `new-${uid()}`, title: `Module ${c.units.length + 1}`, summary: '', items: [] }] })}>
+        <Icon name="plus" className="h-4 w-4" /> Add a module
       </button>
 
       {(user.role === 'admin' || String(meta?.createdBy?._id) === String(user._id || user.uid)) && (

@@ -798,3 +798,232 @@ export function ReviewCard({ a, onDone, showCourse = false }) {
     </div>
   );
 }
+
+/* ------------------------------------------------------------------ */
+/* Recorded session: an uploaded video, or a YouTube / Drive link       */
+/* ------------------------------------------------------------------ */
+
+export function LinkVideo({ url, title, canAsk, onAsk }) {
+  const [embed, setEmbed] = useState(null);
+  useEffect(() => {
+    import('@/lib/links').then((m) => setEmbed(m.embedFor(url)));
+  }, [url]);
+  if (!embed) return <p className="rounded-lg bg-slate-50 px-4 py-3 text-sm text-slate-500">This video link cannot be played here.</p>;
+  return (
+    <div>
+      <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-black" onContextMenu={(e) => e.preventDefault()}>
+        <iframe
+          src={embed.embed}
+          title={title || 'Recorded session'}
+          className="absolute inset-0 h-full w-full"
+          allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+          allowFullScreen
+          referrerPolicy="strict-origin-when-cross-origin"
+        />
+        {embed.kind === 'drive' && <div className="absolute right-0 top-0 h-14 w-16 cursor-default bg-transparent" aria-hidden />}
+      </div>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[11px] text-slate-500">Al Mihad Training — for enrolled students only. Please do not share or record.</p>
+        {canAsk && (
+          <button type="button" className="btn-gold btn-sm" onClick={onAsk}>
+            <Icon name="help" className="h-3.5 w-3.5" /> Raise a doubt about this video
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Task upload: the student sends a practice file, the trainer checks it */
+/* ------------------------------------------------------------------ */
+
+const fmtWhen = (d) => new Date(d).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+const fmtSize = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round((n || 0) / 1024))} KB`);
+const MAX_TASK_FILES = 3;
+
+export function TaskFeedback({ u }) {
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+        <span>Sent {fmtWhen(u.createdAt)}</span>
+        <span className={`rounded-full px-2 py-0.5 font-semibold ${u.status === 'reviewed' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+          {u.status === 'reviewed' ? 'Checked' : 'Waiting for your trainer'}
+        </span>
+      </div>
+      <a href={u.file.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 text-sm font-semibold text-maroon hover:underline">
+        <Icon name="file" className="h-4 w-4" /> {u.file.name} {u.file.size ? <span className="font-normal text-slate-500">({fmtSize(u.file.size)})</span> : null}
+      </a>
+      {u.note && <p className="text-xs italic text-slate-500">Your note: “{u.note}”</p>}
+      {u.status === 'reviewed' && (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {u.rating ? <Stars value={u.rating} /> : null}
+            <span className="text-xs text-slate-600">
+              from {u.reviewedBy?.name || 'your trainer'}
+              {u.reviewedAt ? ` · ${fmtWhen(u.reviewedAt)}` : ''}
+            </span>
+          </div>
+          {u.feedback && <p className="mt-2 whitespace-pre-wrap text-sm text-slate-800">{u.feedback}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function TaskUpload({ courseId, item, uploads = [], onSent, locked }) {
+  const mine = uploads.filter((u) => String(u.item) === String(item._id));
+  const [file, setFile] = useState(null);
+  const [note, setNote] = useState('');
+  const [pct, setPct] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [sent, setSent] = useState(false);
+
+  useEffect(() => {
+    mine
+      .filter((u) => u.status === 'reviewed' && !u.seen)
+      .forEach((u) =>
+        fetch(`/api/courses/uploads/${u._id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ seen: true }) }).then(() =>
+          window.dispatchEvent(new Event('courses:changed'))
+        )
+      );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uploads]);
+
+  async function send() {
+    if (!file) return setErr('Choose your file first');
+    setBusy(true);
+    setErr('');
+    try {
+      const up = await uploadFile(file, { purpose: 'coursetask', onProgress: setPct });
+      const r = await fetch(`/api/courses/${courseId}/uploads`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ item: item._id, file: { url: up.url, name: up.fileName || file.name, size: up.size || file.size }, note }),
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) throw new Error(d.error || 'Could not send');
+      setFile(null);
+      setNote('');
+      setSent(true);
+      onSent?.();
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+      setPct(0);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="card space-y-3 p-5">
+        <Markdown text={item.prompt || 'Do the task and upload your file here.'} />
+        {item.tips && <p className="text-xs text-slate-600">💡 {item.tips}</p>}
+        {locked ? null : mine.length >= MAX_TASK_FILES ? (
+          <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">You have sent {MAX_TASK_FILES} files for this task — the most allowed.</p>
+        ) : (
+          <div className="space-y-2 rounded-lg border border-slate-200 p-3">
+            <input
+              type="file"
+              onChange={(e) => {
+                setFile(e.target.files?.[0] || null);
+                setSent(false);
+              }}
+              className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-maroon-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-maroon"
+            />
+            <input className="input text-sm" placeholder="A note for your trainer (optional)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
+            <div className="flex items-center gap-3">
+              <button type="button" className="btn-primary" onClick={send} disabled={busy || !file}>
+                <Icon name="upload" className="h-4 w-4" /> {busy ? `Sending… ${pct ? `${pct}%` : ''}` : 'Send to my trainer'}
+              </button>
+              {sent && <span className="text-sm font-semibold text-emerald-700">Sent — your trainer will check it.</span>}
+            </div>
+            {err && <p className="text-xs font-medium text-red-700">{err}</p>}
+          </div>
+        )}
+      </div>
+      {mine.length > 0 && (
+        <div className="space-y-3">
+          <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Your files</p>
+          {mine.map((u) => (
+            <div key={u._id} className="card p-4">
+              <TaskFeedback u={u} />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function TaskReviewCard({ u, onDone }) {
+  const [rating, setRating] = useState(u.rating || 0);
+  const [feedback, setFeedback] = useState(u.feedback || '');
+  const [editing, setEditing] = useState(u.status !== 'reviewed');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  async function save() {
+    setErr('');
+    if (!feedback.trim() && !rating) return setErr('Write a short note or give stars');
+    setBusy(true);
+    try {
+      const r = await fetch(`/api/courses/uploads/${u._id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rating: rating || undefined, feedback }) });
+      const d = await r.json();
+      if (!r.ok || !d.ok) throw new Error(d.error || 'Could not save');
+      setEditing(false);
+      window.dispatchEvent(new Event('courses:changed'));
+      onDone?.();
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <p className="text-sm font-bold text-slate-800">
+            {u.student?.name}
+            {u.student?.classRoom?.name ? <span className="font-normal text-slate-500"> · {u.student.classRoom.name}</span> : null}
+          </p>
+          <p className="text-xs text-slate-500">
+            {u.itemTitle} · {fmtWhen(u.createdAt)}
+          </p>
+        </div>
+        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${u.status === 'reviewed' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+          {u.status === 'reviewed' ? 'Checked' : 'To check'}
+        </span>
+      </div>
+      <a href={u.file.url} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-maroon hover:underline">
+        <Icon name="download" className="h-4 w-4" /> {u.file.name} {u.file.size ? <span className="font-normal text-slate-500">({fmtSize(u.file.size)})</span> : null}
+      </a>
+      {u.note && <p className="mt-1 text-xs italic text-slate-500">“{u.note}”</p>}
+      {editing ? (
+        <div className="mt-3 space-y-2">
+          <div className="flex items-center gap-2">
+            <Stars value={rating} onChange={setRating} />
+            <span className="text-xs text-slate-500">optional</span>
+          </div>
+          <textarea className="input min-h-[70px] text-sm" placeholder="What was done well, and one thing to fix" value={feedback} onChange={(e) => setFeedback(e.target.value)} />
+          {err && <p className="text-xs text-red-700">{err}</p>}
+          <button type="button" className="btn-primary btn-sm" onClick={save} disabled={busy}>
+            {busy ? 'Saving…' : 'Send feedback'}
+          </button>
+        </div>
+      ) : (
+        <div className="mt-3 rounded-lg bg-emerald-50/60 p-3">
+          {u.rating ? <Stars value={rating} /> : null}
+          {feedback && <p className="mt-1 whitespace-pre-wrap text-sm text-slate-800">{feedback}</p>}
+          <button type="button" className="mt-2 text-xs font-semibold text-maroon hover:underline" onClick={() => setEditing(true)}>
+            Change feedback
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -117,14 +117,14 @@ export async function GET() {
     if (session.role === 'student' || session.role === 'parent') {
       const studentIds = ctx.studentIds;
       const [present, total, upcoming, recentMarks, plans] = await Promise.all([
-        Attendance.countDocuments({ student: { $in: studentIds }, status: { $in: ['present', 'late'] } }),
-        Attendance.countDocuments({ student: { $in: studentIds } }),
+        Attendance.countDocuments({ student: { $in: studentIds }, status: { $in: ['present', 'late'] }, ...(session.role === 'parent' ? { subject: { $in: ctx.subjectIds } } : {}) }),
+        Attendance.countDocuments({ student: { $in: studentIds }, ...(session.role === 'parent' ? { subject: { $in: ctx.subjectIds } } : {}) }),
         Task.find({ subject: { $in: ctx.subjectIds }, deadline: { $gte: today } })
           .sort('deadline')
           .limit(5)
           .populate('subject', 'name')
           .lean(),
-        Mark.find({ student: { $in: studentIds } })
+        Mark.find({ student: { $in: studentIds }, ...(session.role === 'parent' ? { subject: { $in: ctx.subjectIds } } : {}) })
           .sort('-createdAt')
           .limit(5)
           .populate('subject', 'name')

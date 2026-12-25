@@ -11,7 +11,7 @@ export const maxDuration = 60;
 /** Step 2 of an upload: confirm the file really arrived in R2. body: { id } */
 import { logActivity } from '@/lib/activity';
 
-const PURPOSE_LABEL = { general: 'Course material', submission: 'Student work', fee: 'Fee document', receipt: 'Fee receipt' };
+const PURPOSE_LABEL = { general: 'Course material', submission: 'Student work', coursetask: 'Course task', fee: 'Fee document', receipt: 'Fee receipt' };
 
 export async function POST(req) {
   try {

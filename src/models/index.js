@@ -15,8 +15,8 @@ export const PAYMENT_METHODS = ['cash', 'card', 'bank transfer', 'cheque', 'onli
 export const TASK_TYPES = ['assignment', 'worksheet'];
 export const AUDIENCES = ['all', 'teachers', 'students', 'parents'];
 export const FEE_STATUS = ['pending', 'partial', 'paid', 'overdue'];
-export const PROGRAM_TYPES = ['academic', 'short_term', 'university'];
-export const PROGRAM_LABEL = { academic: 'Academic', short_term: 'Short-term upskilling', university: 'University & Diploma' };
+export const PROGRAM_TYPES = ['academic', 'exam_prep', 'short_term', 'acca', 'university'];
+export const PROGRAM_LABEL = { academic: 'Academic', exam_prep: 'Exam Preparation', short_term: 'Short-term upskilling', acca: 'ACCA', university: 'University & Diploma' };
 export const SESSION_KINDS = ['class', 'work', 'test', 'revision', 'holiday'];
 export const SESSION_STATUS = ['scheduled', 'done', 'missed', 'cancelled'];
 
@@ -76,6 +76,7 @@ const UserSchema = new Schema(
         subject: { type: ObjectId, ref: 'Subject' },
         totalHours: { type: Number, default: 0, min: 0 },
         startDate: { type: String, default: '' }, // "YYYY-MM-DD"
+        endDate: { type: String, default: '' }, // "YYYY-MM-DD" — after this the course material locks ('' = no end)
         slots: [
           {
             day: { type: String, enum: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] },
@@ -408,7 +409,7 @@ const StoredFileSchema = new Schema(
     name: { type: String, required: true, trim: true },
     size: { type: Number, default: 0 },
     contentType: { type: String, default: 'application/octet-stream' },
-    purpose: { type: String, default: 'general' }, // general | fee | submission | message | speaking
+    purpose: { type: String, default: 'general' }, // general | fee | submission | message | speaking | coursetask
     student: { type: ObjectId, ref: 'User' }, // for fee files
     uploadedBy: { type: ObjectId, ref: 'User' },
     role: { type: String },
@@ -467,7 +468,7 @@ DailyActiveSchema.index({ date: 1 });
 /*   conversation (lines + audio), audio, file, notes, speaking task.  */
 /* ------------------------------------------------------------------ */
 
-export const COURSE_ITEM_KINDS = ['conversation', 'audio', 'file', 'notes', 'speaking'];
+export const COURSE_ITEM_KINDS = ['conversation', 'audio', 'file', 'notes', 'speaking', 'video', 'task'];
 
 const CourseLineSchema = new Schema(
   {
@@ -488,8 +489,9 @@ const CourseItemSchema = new Schema({
   lines: [CourseLineSchema], // conversation
   audio: { type: String, default: '' }, // whole-conversation or listening audio (/api/files/<id>)
   audioName: String,
-  file: { url: String, name: String, size: Number }, // a PDF / Word file
-  prompt: { type: String, default: '' }, // speaking task
+  file: { url: String, name: String, size: Number }, // a PDF / Word file, or an uploaded video
+  link: { type: String, default: '' }, // recorded session on YouTube / Google Drive
+  prompt: { type: String, default: '' }, // speaking task / task upload instructions
   tips: { type: String, default: '' },
   maxSecs: { type: Number, default: 90 },
 });
@@ -501,9 +503,24 @@ const CourseUnitSchema = new Schema({
   items: [CourseItemSchema],
 });
 
+// Course outline: the topics a student has to learn, in order (instead of a dated plan)
+const OutlineTopicSchema = new Schema({
+  title: { type: String, trim: true, required: true },
+  hours: { type: Number, default: 0, min: 0 },
+  notes: { type: String, default: '' },
+  items: [ObjectId], // course activities that practise this topic
+});
+
 const CourseSchema = new Schema(
   {
     title: { type: String, required: true, trim: true },
+    // programme course (Exam Preparation / Upskilling / ACCA) made from the "New course" form
+    program: { type: String, enum: ['', ...PROGRAM_TYPES], default: '' },
+    main: { type: Boolean, default: false }, // the course that belongs to its subject (holds the outline)
+    totalHours: { type: Number, default: 0, min: 0 },
+    startDate: { type: String, default: '' },
+    endDate: { type: String, default: '' },
+    outline: [OutlineTopicSchema],
     subtitle: { type: String, default: '' },
     description: { type: String, default: '' },
     howTo: [String],
@@ -523,6 +540,7 @@ const CourseProgressSchema = new Schema(
     course: { type: ObjectId, ref: 'Course', required: true },
     student: { type: ObjectId, ref: 'User', required: true },
     done: [{ _id: false, item: ObjectId, at: Date }],
+    covered: [{ _id: false, topic: ObjectId, at: Date, by: { type: ObjectId, ref: 'User' } }], // outline topics covered in class
     practiceSecs: { type: Number, default: 0 },
     lastItem: ObjectId,
     lastAt: Date,
@@ -548,6 +566,25 @@ const SpeakingAttemptSchema = new Schema(
     reviewedBy: { type: ObjectId, ref: 'User' },
     reviewedAt: Date,
     seen: { type: Boolean, default: false }, // student has seen the feedback
+  },
+  { timestamps: true }
+);
+
+// A student's file for a "task upload" activity (e.g. an Excel exercise), checked by the trainer
+const CourseUploadSchema = new Schema(
+  {
+    course: { type: ObjectId, ref: 'Course', required: true, index: true },
+    item: { type: ObjectId, required: true },
+    itemTitle: String,
+    student: { type: ObjectId, ref: 'User', required: true, index: true },
+    file: { url: { type: String, required: true }, name: String, size: Number },
+    note: { type: String, default: '', maxlength: 500 },
+    status: { type: String, enum: ['submitted', 'reviewed'], default: 'submitted', index: true },
+    rating: { type: Number, min: 1, max: 5 },
+    feedback: { type: String, default: '', maxlength: 2000 },
+    reviewedBy: { type: ObjectId, ref: 'User' },
+    reviewedAt: Date,
+    seen: { type: Boolean, default: false },
   },
   { timestamps: true }
 );
@@ -628,6 +665,7 @@ export const Thread = models.Thread || model('Thread', ThreadSchema);
 export const Course = models.Course || model('Course', CourseSchema);
 export const CourseProgress = models.CourseProgress || model('CourseProgress', CourseProgressSchema);
 export const SpeakingAttempt = models.SpeakingAttempt || model('SpeakingAttempt', SpeakingAttemptSchema);
+export const CourseUpload = models.CourseUpload || model('CourseUpload', CourseUploadSchema);
 export const Message = models.Message || model('Message', MessageSchema);
 
 export const MODELS = {

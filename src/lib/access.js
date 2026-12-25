@@ -1,4 +1,5 @@
-import { User, Subject, Task } from '@/models';
+import { User, Subject, Task, ClassRoom } from '@/models';
+import { PARENT_PROGRAMS } from '@/lib/programs';
 import { enrolledStudentsFilter, subjectIdsForStudent } from '@/lib/enrol';
 
 /**
@@ -55,6 +56,14 @@ export async function getActorContext(session) {
   const subjectIds = new Set();
   for (const l of learners) (await subjectIdsForStudent(l)).forEach((id) => subjectIds.add(id));
   ctx.subjectIds = [...subjectIds];
+  if (session.role === 'parent' && ctx.subjectIds.length) {
+    // parents follow academic tuition and exam preparation only — not upskilling or ACCA courses
+    const subs = await Subject.find({ _id: { $in: ctx.subjectIds } }).select('classRoom').lean();
+    const parentClasses = new Set(
+      (await ClassRoom.find({ _id: { $in: subs.map((x) => x.classRoom) }, $or: [{ programType: { $in: PARENT_PROGRAMS } }, { programType: { $exists: false } }] }).select('_id').lean()).map((c) => String(c._id))
+    );
+    ctx.subjectIds = subs.filter((x) => parentClasses.has(String(x.classRoom))).map((x) => String(x._id));
+  }
   ctx.homeClassIds = [...new Set(learners.map((l) => String(l.classRoom || '')).filter(Boolean))];
   const subjectClasses = ctx.subjectIds.length
     ? await Subject.find({ _id: { $in: ctx.subjectIds } }).select('classRoom').lean()
@@ -127,6 +136,7 @@ export const POLICY = {
     scope: (ctx) => {
       if (ctx.role === 'admin') return {};
       if (ctx.role === 'teacher') return { subject: { $in: ctx.subjectIds } };
+      if (ctx.role === 'parent') return { student: { $in: ctx.studentIds }, subject: { $in: ctx.subjectIds } };
       return { student: { $in: ctx.studentIds } };
     },
   },
@@ -160,6 +170,7 @@ export const POLICY = {
     scope: (ctx) => {
       if (ctx.role === 'admin') return {};
       if (ctx.role === 'teacher') return { subject: { $in: ctx.subjectIds } };
+      if (ctx.role === 'parent') return { student: { $in: ctx.studentIds }, subject: { $in: ctx.subjectIds } };
       return { student: { $in: ctx.studentIds } };
     },
   },

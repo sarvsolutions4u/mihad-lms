@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { api, list, create, update, remove, fmtDate, todayISO } from '@/lib/client';
-import { KINDS, kindOf, WEEKDAYS, addDaysISO, datesOnDays, fmtRange, programLabel } from '@/lib/programs';
+import { KINDS, kindOf, WEEKDAYS, addDaysISO, datesOnDays, fmtRange, programLabel, oneToOne, usesOutline, byHours } from '@/lib/programs';
 import { Modal, Field, Select, Badge, Alert, Spinner, Empty, FileList, FileLink, Confirm } from '@/components/ui';
 import { STATUSES } from '@/components/AttendanceRegister';
 
@@ -75,7 +75,7 @@ export function PlanModal({ open, onClose, subjects, defaultSubject, onSaved, pr
   }, [open, defaultSubject, subjects]);
 
   const program = programOf(subject);
-  const shortTerm = program === 'short_term';
+  const shortTerm = byHours(program);
 
   useEffect(() => {
     if (!subject || !shortTerm) return setStudents([]);
@@ -388,6 +388,7 @@ export function SessionRegister({ sessionId, onSaved, onClose }) {
   const [data, setData] = useState(null);
   const [marks, setMarks] = useState({});
   const [covered, setCovered] = useState({ title: '', portion: '' });
+  const [topics, setTopics] = useState([]);
   const [push, setPush] = useState(true);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -403,6 +404,7 @@ export function SessionRegister({ sessionId, onSaved, onClose }) {
         setData(d);
         const existing = Object.fromEntries(d.marks.map((m) => [String(m.student), { status: m.status, remark: m.remark || '' }]));
         setMarks(Object.fromEntries(d.students.map((s) => [String(s._id), existing[String(s._id)] || { status: 'present', remark: '' }])));
+        setTopics([]);
         const blankTitle = ['Class', 'Work session', 'Revision', 'Test'].includes(d.session.title);
         setCovered({ title: blankTitle ? '' : d.session.title, portion: d.session.portion || '' });
       })
@@ -411,7 +413,7 @@ export function SessionRegister({ sessionId, onSaved, onClose }) {
 
   if (!sessionId) return null;
   const s = data?.session;
-  const lone = data && data.programType !== 'academic' && data.students.length === 1;
+  const lone = data && oneToOne(data.programType) && data.students.length === 1;
   const loneAbsent = lone && marks[String(data.students[0]._id)]?.status === 'absent';
 
   async function save() {
@@ -420,12 +422,13 @@ export function SessionRegister({ sessionId, onSaved, onClose }) {
     try {
       const r = await api.post(`/api/sessions/${sessionId}/attendance`, {
         rows: data.students.map((st) => ({ student: st._id, ...marks[String(st._id)] })),
-        covered: covered.title ? covered : undefined,
+        covered: covered.title ? covered : topics.length ? { title: (data.outline?.topics || []).filter((t) => topics.includes(String(t._id))).map((t) => t.title).join(', ').slice(0, 200), portion: covered.portion } : undefined,
         pushForward: lone ? push : false,
+        topics,
       });
       const msg = r.pushed
         ? `Marked absent. This class and the next ${r.moved - 1} were moved forward one slot — the course now ends ${fmtDate(r.newLastDate)}. No hours deducted.`
-        : `Attendance saved for ${r.saved} student${r.saved === 1 ? '' : 's'}.`;
+        : `Attendance saved for ${r.saved} student${r.saved === 1 ? '' : 's'}.${r.topicsTicked ? ` ${r.topicsTicked} outline topic${r.topicsTicked === 1 ? '' : 's'} ticked as covered.` : ''}`;
       setResult(msg);
       onSaved?.(msg);
     } catch (e) {
@@ -517,9 +520,32 @@ export function SessionRegister({ sessionId, onSaved, onClose }) {
           ) : (
             <div className="grid gap-3 rounded-lg border border-slate-200 p-4">
               <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                {data.programType === 'short_term' ? 'What was covered in this class' : 'Topic covered (update if it changed)'}
+                {usesOutline(data.programType) ? 'What was covered in this class' : 'Topic covered (update if it changed)'}
               </p>
-              <input className="input" placeholder="Topic" value={covered.title} onChange={(e) => setCovered({ ...covered, title: e.target.value })} />
+              {data.outline?.topics?.length > 0 && (
+                <div>
+                  <p className="mb-1.5 text-xs text-slate-600">Tick the outline topics covered today (they are marked for the students present):</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {data.outline.topics.map((t) => {
+                      const on = topics.includes(String(t._id));
+                      const all = data.students.length > 0 && t.covered >= data.students.length;
+                      return (
+                        <button
+                          key={t._id}
+                          type="button"
+                          onClick={() => setTopics(on ? topics.filter((x) => x !== String(t._id)) : [...topics, String(t._id)])}
+                          className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${on ? 'border-emerald-600 bg-emerald-600 text-white' : all ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'}`}
+                          title={all ? 'Already covered by everyone' : `${t.covered} of ${data.students.length} have covered this`}
+                        >
+                          {on || all ? '✓ ' : ''}
+                          {t.title}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              <input className="input" placeholder={data.outline?.topics?.length ? 'Topic (filled from the ticked topics if left blank)' : 'Topic'} value={covered.title} onChange={(e) => setCovered({ ...covered, title: e.target.value })} />
               <textarea
                 className="input min-h-[60px]"
                 placeholder="Details / what students did (optional)"
@@ -641,7 +667,7 @@ export function SessionAttendance({ subjectId, programType }) {
             )}
           </div>
         )}
-        {programType && programType !== 'academic' && (
+        {programType && oneToOne(programType) && (
           <p className="text-xs text-slate-500">
             {programLabel(programType)}: when the only student in a class is absent, the schedule moves forward one slot automatically.
           </p>

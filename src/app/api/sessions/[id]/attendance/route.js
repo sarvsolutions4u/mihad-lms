@@ -1,11 +1,13 @@
 import mongoose from 'mongoose';
 import { dbConnect } from '@/lib/db';
-import { LessonPlan, Attendance, Subject, User, ClassRoom, ATTENDANCE_STATUS } from '@/models';
+import { LessonPlan, Attendance, Subject, User, ClassRoom, Course, CourseProgress, ATTENDANCE_STATUS } from '@/models';
+import { setCovered } from '@/lib/programCourses';
 import { requireSession } from '@/lib/auth';
 import { getActorContext } from '@/lib/access';
 import { enrolledStudentsFilter } from '@/lib/enrol';
 import { pushForward } from '@/lib/schedule';
 import { ok, fail, handleError } from '@/lib/api';
+import { oneToOne } from '@/lib/programs';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +33,22 @@ export async function GET(req, ctxParams) {
     const subject = await Subject.findById(session.subject).select('classRoom name').lean();
     const cls = await ClassRoom.findById(subject.classRoom).select('programType name').lean();
     const [students, marks] = await Promise.all([studentsFor(session, subject), Attendance.find({ lessonPlan: id }).lean()]);
-    return ok({ session, programType: cls?.programType || 'academic', students, marks });
+    // the course outline, so the trainer can tick the topics covered in this class
+    let outline = null;
+    const course = await Course.findOne({ subjects: subject._id, main: true }).select('outline').lean();
+    if (course?.outline?.length) {
+      const prog = await CourseProgress.find({ course: course._id, student: { $in: students.map((x) => x._id) } }).select('student covered').lean();
+      outline = {
+        course: course._id,
+        topics: course.outline.map((t) => ({
+          _id: t._id,
+          title: t.title,
+          hours: t.hours || 0,
+          covered: prog.filter((p) => (p.covered || []).some((c) => String(c.topic) === String(t._id))).length,
+        })),
+      };
+    }
+    return ok({ session, programType: cls?.programType || 'academic', students, marks, outline });
   } catch (err) {
     return handleError(err);
   }
@@ -51,7 +68,7 @@ export async function POST(req, ctxParams) {
     const { id } = await ctxParams.params;
     const s = await requireSession(['admin', 'teacher']);
     if (!mongoose.Types.ObjectId.isValid(id)) return fail('Session not found', 404);
-    const { rows, covered, pushForward: wantPush } = await req.json();
+    const { rows, covered, pushForward: wantPush, topics } = await req.json();
     if (!Array.isArray(rows)) return fail('rows are required', 422);
 
     await dbConnect();
@@ -75,7 +92,7 @@ export async function POST(req, ctxParams) {
     if (!clean.length) return fail('No enrolled students to mark', 422);
 
     // --- one student, absent, not an academic batch -> push the schedule forward
-    const loneAbsent = programType !== 'academic' && students.length === 1 && clean.length === 1 && clean[0].status === 'absent';
+    const loneAbsent = oneToOne(programType) && students.length === 1 && clean.length === 1 && clean[0].status === 'absent';
     if (loneAbsent && wantPush !== false && session.status === 'scheduled') {
       const student = students[0];
       const course = (student.courses || []).find((c) => String(c.subject) === String(session.subject));
@@ -131,7 +148,20 @@ export async function POST(req, ctxParams) {
     }
     await session.save();
 
-    return ok({ saved: clean.length, pushed: false });
+    // outline topics covered in this class → ticked for the students who were there
+    let topicsTicked = 0;
+    if (Array.isArray(topics) && topics.length) {
+      const course = await Course.findOne({ subjects: session.subject, main: true }).select('outline').lean();
+      const known = new Set((course?.outline || []).map((t) => String(t._id)));
+      const pick = topics.map(String).filter((t) => known.has(t));
+      const present = clean.filter((r) => ['present', 'late'].includes(r.status)).map((r) => r.student);
+      if (course && pick.length && present.length) {
+        await setCovered(course._id, pick, present, true, s.uid);
+        topicsTicked = pick.length;
+      }
+    }
+
+    return ok({ saved: clean.length, pushed: false, topicsTicked });
   } catch (err) {
     return handleError(err);
   }

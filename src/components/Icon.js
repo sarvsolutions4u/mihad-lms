@@ -45,6 +45,11 @@ const PATHS = {
   scissors: <><circle cx="6" cy="6" r="2.6" /><circle cx="6" cy="18" r="2.6" /><path d="M8.2 7.5 20 17M8.2 16.5 20 7" /></>,
   send: <><path d="M21 3 10 14M21 3l-7 18-4-7-7-4 18-7Z" /></>,
   paperclip: <><path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.7 4.7L9.2 17.2a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" /></>,
+  target: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.2" /></>,
+  rocket: <><path d="M5 15c-1 1-1.5 4-1.5 4s3-.5 4-1.5M14 10l-4 4" /><path d="M9.5 14.5 7 12l1.5-3.5C10.5 4.5 15 3 20.5 3.5 21 9 19.5 13.5 15.5 15.5L12 17l-2.5-2.5Z" /><circle cx="15" cy="9" r="1.5" /></>,
+  award: <><circle cx="12" cy="9" r="5.5" /><path d="m8.5 13.5-1.5 7.5 5-2.5 5 2.5-1.5-7.5" /></>,
+  list: <><path d="M9 6h11M9 12h11M9 18h11" /><circle cx="4.5" cy="6" r="1" /><circle cx="4.5" cy="12" r="1" /><circle cx="4.5" cy="18" r="1" /></>,
+  lock: <><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>,
   upload: <><path d="M12 20V9m0 0-4 4m4-4 4 4M5 4h14" /></>,
 };
 

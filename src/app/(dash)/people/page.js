@@ -5,7 +5,7 @@ import Link from 'next/link';
 import SubjectPicker from '@/components/SubjectPicker';
 import CourseEditor from '@/components/CourseEditor';
 import { api } from '@/lib/client';
-import { PROGRAMS, programLabel, programTone } from '@/lib/programs';
+import { PROGRAMS, programLabel, programTone, byHours } from '@/lib/programs';
 import { list, create, update, remove } from '@/lib/client';
 import { useSession } from '@/components/SessionProvider';
 import {
@@ -83,7 +83,8 @@ export default function PeoplePage() {
       if (body.role !== 'student') { delete body.classRoom; delete body.admissionNo; }
       if (body.role !== 'parent') delete body.children;
       if (!['teacher', 'student'].includes(body.role)) delete body.subjects;
-      if (body.role !== 'student' || body.programType !== 'short_term') body.courses = [];
+      // course enrolments (dates, hours, class times) stay whatever the main programme is
+      if (body.role !== 'student') body.courses = [];
       body.courses = (body.courses || [])
         .filter((c) => c.subject)
         .map((c) => ({ ...c, totalHours: Number(c.totalHours) || 0, slots: (c.slots || []).filter((x) => x.day && x.startTime && x.endTime) }));
@@ -93,7 +94,7 @@ export default function PeoplePage() {
 
       // short-term: create / top up the student's class slots from their course settings
       let made = 0;
-      if (isAdmin && body.role === 'student' && body.programType === 'short_term') {
+      if (isAdmin && body.role === 'student' && body.courses.length) {
         for (const c of body.courses) {
           if (!c.totalHours || !c.slots.length) continue;
           try {
@@ -377,7 +378,7 @@ export default function PeoplePage() {
                         checked={(form.programType || 'academic') === p.value}
                         onChange={() => {
                           const keep = classes.find((c) => c._id === form.classRoom && (c.programType || 'academic') === p.value);
-                          setForm({ ...form, programType: p.value, classRoom: keep ? form.classRoom : '', courses: p.value === 'short_term' ? form.courses || [] : [] });
+                          setForm({ ...form, programType: p.value, classRoom: keep ? form.classRoom : '', courses: form.courses || [] });
                         }}
                       />
                       <span className="block font-semibold text-slate-800">{p.label}</span>
@@ -397,7 +398,7 @@ export default function PeoplePage() {
                       const classRoom = e.target.value;
                       const batchSubjects = subjects.filter((s) => String(s.classRoom?._id || s.classRoom) === classRoom);
                       const courses =
-                        form.programType === 'short_term' && !(form.courses || []).length && batchSubjects.length
+                        byHours(form.programType) && !(form.courses || []).length && batchSubjects.length
                           ? [{ subject: batchSubjects[0]._id, totalHours: '', startDate: '', slots: [{ day: 'Monday', startTime: '17:00', endTime: '18:00' }] }]
                           : form.courses;
                       setForm({ ...form, classRoom, courses });
@@ -418,7 +419,7 @@ export default function PeoplePage() {
               </div>
             )}
 
-            {form.role === 'student' && isAdmin && form.programType === 'short_term' && (
+            {form.role === 'student' && isAdmin && (byHours(form.programType) || (form.courses || []).length > 0) && (
               <div className="rounded-lg border border-slate-200 p-4">
                 <span className="label">Course hours &amp; class times</span>
                 <p className="mb-3 text-xs text-slate-500">
@@ -426,7 +427,13 @@ export default function PeoplePage() {
                   next slot and nothing is deducted.
                 </p>
                 <CourseEditor
-                  subjects={subjects.filter((s) => !form.classRoom || String(s.classRoom?._id || s.classRoom) === String(form.classRoom))}
+                  subjects={subjects.filter(
+                    (s) =>
+                      !form.classRoom ||
+                      String(s.classRoom?._id || s.classRoom) === String(form.classRoom) ||
+                      (form.courses || []).some((c) => String(c.subject?._id || c.subject) === String(s._id)) ||
+                      byHours(s.classRoom?.programType)
+                  )}
                   value={form.courses || []}
                   onChange={(courses) => setForm({ ...form, courses })}
                 />
